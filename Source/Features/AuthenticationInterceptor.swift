@@ -108,6 +108,29 @@ public protocol Authenticator: AnyObject, Sendable {
     /// - Returns: `true` if the `URLRequest` failed due to an authentication error, `false` otherwise.
     func didRequest(_ urlRequest: URLRequest, with response: HTTPURLResponse, failDueToAuthenticationError error: any Error) -> Bool
 
+    /// Determines whether the `URLRequest` failed due to an authentication error based on the `HTTPURLResponse` and optional response `Data`.
+    ///
+    /// If the authentication server **CANNOT** invalidate credentials after they are issued, then simply return `false`
+    /// for this method. If the authentication server **CAN** invalidate credentials due to security breaches, then you
+    /// will need to work with your authentication server team to understand how to identify when this occurs.
+    ///
+    /// In the case of OAuth2, where an authentication server can invalidate credentials, you will need to inspect the
+    /// `HTTPURLResponse`, the response `Data` (e.g. for custom JSON error codes in the response body), or possibly the
+    /// `Error` for when this occurs. This is commonly handled by the authentication server returning a 401 status code,
+    /// an additional header, or an error payload indicating an OAuth2 failure occurred.
+    ///
+    /// - Parameters:
+    ///   - urlRequest: The `URLRequest`.
+    ///   - response:   The `HTTPURLResponse`.
+    ///   - data:       The response `Data`, if available (e.g. for `DataRequest` and `UploadRequest`).
+    ///   - error:      The `Error`.
+    ///
+    /// - Returns: `true` if the `URLRequest` failed due to an authentication error, `false` otherwise.
+    func didRequest(_ urlRequest: URLRequest,
+                    with response: HTTPURLResponse,
+                    data: Data?,
+                    failDueToAuthenticationError error: any Error) -> Bool
+
     /// Determines whether the `URLRequest` is authenticated with the `Credential`.
     ///
     /// If the authentication server **CANNOT** invalidate credentials after they are issued, then simply return `true`
@@ -139,6 +162,21 @@ public protocol Authenticator: AnyObject, Sendable {
     ///
     /// - Returns: `true` if the `URLRequest` is authenticated with the `Credential`, `false` otherwise.
     func isRequest(_ urlRequest: URLRequest, authenticatedWith credential: Credential) -> Bool
+}
+
+extension Authenticator {
+    public func didRequest(_ urlRequest: URLRequest,
+                           with response: HTTPURLResponse,
+                           data: Data?,
+                           failDueToAuthenticationError error: any Error) -> Bool {
+        didRequest(urlRequest, with: response, failDueToAuthenticationError: error)
+    }
+
+    public func didRequest(_ urlRequest: URLRequest,
+                           with response: HTTPURLResponse,
+                           failDueToAuthenticationError error: any Error) -> Bool {
+        false
+    }
 }
 
 // MARK: -
@@ -330,7 +368,10 @@ public final class AuthenticationInterceptor<AuthenticatorType>: RequestIntercep
         }
 
         // Do not attempt retry unless the `Authenticator` verifies failure was due to authentication error (i.e. 401 status code).
-        guard authenticator.didRequest(urlRequest, with: response, failDueToAuthenticationError: error) else {
+        guard authenticator.didRequest(urlRequest,
+                                       with: response,
+                                       data: (request as? DataRequest)?.data,
+                                       failDueToAuthenticationError: error) else {
             completion(.doNotRetry)
             return
         }

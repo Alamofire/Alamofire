@@ -122,6 +122,56 @@ final class AuthenticationInterceptorTestCase: BaseTestCase {
         }
     }
 
+    final class DataEvaluatingAuthenticator: Authenticator {
+        private(set) var applyCount = 0
+        private(set) var refreshCount = 0
+        private(set) var didRequestCallCount = 0
+        private(set) var capturedData: Data?
+
+        let lock = NSLock()
+        let shouldRetryOnData: @Sendable (Data?) -> Bool
+
+        init(shouldRetryOnData: @escaping @Sendable (Data?) -> Bool = { _ in true }) {
+            self.shouldRetryOnData = shouldRetryOnData
+        }
+
+        func apply(_ credential: TestCredential, to urlRequest: inout URLRequest) {
+            lock.lock(); defer { lock.unlock() }
+            applyCount += 1
+            urlRequest.headers.add(.authorization(credential.accessToken))
+        }
+
+        func refresh(_ credential: TestCredential,
+                     for session: Session,
+                     completion: @escaping @Sendable (Result<TestCredential, any Error>) -> Void) {
+            lock.lock()
+            refreshCount += 1
+            let result = Result<TestCredential, any Error>.success(
+                TestCredential(accessToken: "a\(refreshCount)",
+                               refreshToken: "r\(refreshCount)",
+                               userID: "u1",
+                               expiration: Date())
+            )
+            lock.unlock()
+            completion(result)
+        }
+
+        func didRequest(_ urlRequest: URLRequest,
+                        with response: HTTPURLResponse,
+                        data: Data?,
+                        failDueToAuthenticationError error: any Error) -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            didRequestCallCount += 1
+            capturedData = data
+            return shouldRetryOnData(data)
+        }
+
+        func isRequest(_ urlRequest: URLRequest, authenticatedWith credential: TestCredential) -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            return urlRequest.headers["Authorization"] == credential.accessToken
+        }
+    }
+
     final class PathAdapter: RequestAdapter {
         var paths: [String]
 
@@ -1512,5 +1562,97 @@ final class AuthenticationInterceptorTestCase: BaseTestCase {
         XCTAssertEqual(authenticator.refreshCount, 2)
         XCTAssertEqual(authenticator.didRequestFailDueToAuthErrorCount, 0)
         XCTAssertEqual(authenticator.isRequestAuthenticatedWithCredentialCount, 0)
+    }
+
+    func testThatInterceptorPassesResponseDataToAuthenticatorDidRequest() {
+        // Given
+        let credential = TestCredential()
+        let authenticator = DataEvaluatingAuthenticator { data in
+            // Only retry if response data was provided and contains content
+            guard let data, !data.isEmpty else { return false }
+            return true
+        }
+        let interceptor = AuthenticationInterceptor(authenticator: authenticator, credential: credential)
+        let session = stored(Session())
+
+        let expect = expectation(description: "request should complete")
+        var response: AFDataResponse<Data?>?
+
+        // When
+        let request = session.request(.default, interceptor: interceptor)
+            .validate { request, response, data in
+                if request?.headers["Authorization"] == "a0" {
+                    return .failure(AFError.responseValidationFailed(reason: .customValidationFailed(error: TestAuthError.refreshNetworkFailure)))
+                } else {
+                    return .success(())
+                }
+            }
+            .response {
+                response = $0
+                expect.fulfill()
+            }
+
+        waitForExpectations(timeout: timeout)
+
+        // Then
+        XCTAssertEqual(response?.request?.headers["Authorization"], "a1")
+        XCTAssertEqual(response?.result.isSuccess, true)
+
+        XCTAssertEqual(authenticator.applyCount, 2)
+        XCTAssertEqual(authenticator.refreshCount, 1)
+        XCTAssertEqual(authenticator.didRequestCallCount, 1)
+        XCTAssertNotNil(authenticator.capturedData)
+        XCTAssertFalse(authenticator.capturedData?.isEmpty ?? true)
+        XCTAssertEqual(request.retryCount, 1)
+    }
+
+    func testThatAuthenticatorDefaultImplementationsProvideBackwardCompatibility() {
+        // Given
+        final class LegacyAuthenticator: Authenticator {
+            typealias Credential = TestCredential
+            var legacyDidRequestCalled = false
+
+            func apply(_ credential: TestCredential, to urlRequest: inout URLRequest) {}
+            func refresh(_ credential: TestCredential, for session: Session, completion: @escaping @Sendable (Result<TestCredential, any Error>) -> Void) {}
+            func didRequest(_ urlRequest: URLRequest, with response: HTTPURLResponse, failDueToAuthenticationError error: any Error) -> Bool {
+                legacyDidRequestCalled = true
+                return true
+            }
+            func isRequest(_ urlRequest: URLRequest, authenticatedWith credential: TestCredential) -> Bool { true }
+        }
+
+        final class ModernAuthenticator: Authenticator {
+            typealias Credential = TestCredential
+            var modernDidRequestCalled = false
+
+            func apply(_ credential: TestCredential, to urlRequest: inout URLRequest) {}
+            func refresh(_ credential: TestCredential, for session: Session, completion: @escaping @Sendable (Result<TestCredential, any Error>) -> Void) {}
+            func didRequest(_ urlRequest: URLRequest, with response: HTTPURLResponse, data: Data?, failDueToAuthenticationError error: any Error) -> Bool {
+                modernDidRequestCalled = true
+                return data != nil
+            }
+            func isRequest(_ urlRequest: URLRequest, authenticatedWith credential: TestCredential) -> Bool { true }
+        }
+
+        let legacy = LegacyAuthenticator()
+        let modern = ModernAuthenticator()
+        let urlRequest = URLRequest(url: URL(string: "https://httpbin.org/get")!)
+        let response = HTTPURLResponse(url: urlRequest.url!, statusCode: 401, httpVersion: nil, headerFields: nil)!
+        let testData = "error_payload".data(using: .utf8)
+        let error = AFError.responseValidationFailed(reason: .unacceptableStatusCode(code: 401))
+
+        // When calling 4-param method on legacy authenticator, it should forward to 3-param method
+        let legacyResult = legacy.didRequest(urlRequest, with: response, data: testData, failDueToAuthenticationError: error)
+        XCTAssertTrue(legacyResult)
+        XCTAssertTrue(legacy.legacyDidRequestCalled)
+
+        // When calling 4-param method on modern authenticator, it should execute directly
+        let modernResult = modern.didRequest(urlRequest, with: response, data: testData, failDueToAuthenticationError: error)
+        XCTAssertTrue(modernResult)
+        XCTAssertTrue(modern.modernDidRequestCalled)
+
+        // When calling 3-param method on modern authenticator that didn't implement it, default returns false
+        let modernLegacyResult = modern.didRequest(urlRequest, with: response, failDueToAuthenticationError: error)
+        XCTAssertFalse(modernLegacyResult)
     }
 }
