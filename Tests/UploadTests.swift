@@ -266,12 +266,11 @@ struct UploadDataTestCase {
             previousUploadProgress = progress
         }
 
-        if let lastProgressValue = uploadProgressValues.last {
-            #expect(lastProgressValue == 1.0)
-        } else {
-            Issue.record("last item in uploadProgressValues should not be nil")
+        #expect(uploadProgressValues.value.count { $0 == 1.0 } <= 1, "complete upload progress should be reported at most once")
+        // URLSession can drop its final upload progress report. See `Request.reportUnreportedProgress(of:)`.
+        withKnownIssue("URLSession dropped its final upload progress report.", isIntermittent: true) {
+            #expect(uploadProgressValues.last == 1.0, "last upload progress should be complete")
         }
-        #expect(uploadProgressValues.value.count { $0 == 1.0 } == 1, "complete upload progress should be reported once")
 
         var previousDownloadProgress: Double = downloadProgressValues.first ?? 0.0
 
@@ -822,12 +821,11 @@ struct UploadMultipartFormDataTestCase {
             previousUploadProgress = progress
         }
 
-        if let lastProgressValue = uploadProgressValues.last {
-            #expect(lastProgressValue == 1.0)
-        } else {
-            Issue.record("last item in uploadProgressValues should not be nil")
+        #expect(uploadProgressValues.value.count { $0 == 1.0 } <= 1, "complete upload progress should be reported at most once")
+        // URLSession can drop its final upload progress report. See `Request.reportUnreportedProgress(of:)`.
+        withKnownIssue("URLSession dropped its final upload progress report.", isIntermittent: true) {
+            #expect(uploadProgressValues.last == 1.0, "last upload progress should be complete")
         }
-        #expect(uploadProgressValues.value.count { $0 == 1.0 } == 1, "complete upload progress should be reported once")
 
         var previousDownloadProgress: Double = downloadProgressValues.first ?? 0.0
 
