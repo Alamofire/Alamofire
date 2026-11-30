@@ -244,13 +244,20 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
         await expectation.wait()
 
         // Then
-        #expect(error.value != nil, "error should not be nil")
-        #expect(error.isServerTrustEvaluationError == true)
+        let description = error.value.map { "\($0)" } ?? "nil"
+        // badssl.com outages can outlast every retry, which says nothing about revocation evaluation.
+        let isDroppedConnection = error.value.map(DroppedConnectionRetrier.isDroppedConnection) ?? false
+        withKnownIssue("revoked.badssl.com dropped every attempt.", isIntermittent: true) {
+            #expect(error.value != nil, "error should not be nil")
+            #expect(error.isServerTrustEvaluationError == true, "error was \(description)")
 
-        if case let .serverTrustEvaluationFailed(reason)? = error.value {
-            #expect(reason.isTrustEvaluationFailed, "should be .trustEvaluationFailed")
-        } else {
-            Issue.record("error should be .serverTrustEvaluationFailed")
+            if case let .serverTrustEvaluationFailed(reason)? = error.value {
+                #expect(reason.isTrustEvaluationFailed, "should be .trustEvaluationFailed, but was \(reason)")
+            } else {
+                Issue.record("error should be .serverTrustEvaluationFailed, but was \(description)")
+            }
+        } when: {
+            isDroppedConnection
         }
     }
     #endif
