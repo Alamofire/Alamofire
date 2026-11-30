@@ -39,8 +39,9 @@ final class Completion: @unchecked Sendable {
     /// How long `wait()` waits, in seconds, before recording an issue.
     let timeout: TimeInterval
 
-    /// Longer than tests need on a Mac, because CI simulators can stall the test process for more than 10 seconds.
-    static let defaultTimeout: TimeInterval = 30
+    /// Longer than tests need on a Mac, because CI simulators can stall the test process for more than 10 seconds, but
+    /// shorter than `TestTimeLimit.defaultSeconds`, so a missed completion is reported by name.
+    static let defaultTimeout: TimeInterval = 25
 
     private let sourceLocation: SourceLocation
     private let lock = NSLock()
@@ -186,31 +187,42 @@ final class Completion: @unchecked Sendable {
             return false
         }
 
-        let isCompleted = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-            let isAlreadyCompleted = withLock { () -> Bool in
-                guard count < expectedCount else { return true }
+        // Cancellation, such as from `TestTimeLimit`, ends the wait early.
+        let isCompleted = await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                let immediateResult = withLock { () -> Bool? in
+                    guard count < expectedCount else { return true }
+                    guard !Task.isCancelled else { return false }
 
-                waiter = continuation
-                timeoutTask = Task { [timeout] in
-                    do {
-                        try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
-                    } catch {
-                        return // Cancelled by complete().
+                    waiter = continuation
+                    timeoutTask = Task { [timeout] in
+                        do {
+                            try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                        } catch {
+                            return // Cancelled by complete() or timeOut().
+                        }
+                        self.timeOut()
                     }
-                    self.timeOut()
+
+                    return nil
                 }
 
-                return false
+                if let immediateResult { continuation.resume(returning: immediateResult) }
             }
-
-            if isAlreadyCompleted { continuation.resume(returning: true) }
+        } onCancel: {
+            timeOut()
         }
 
         guard !isCompleted else { return true }
 
         let completedCount = withLock { count }
-        Issue.record("Timed out after \(timeout) seconds waiting for \(description) (\(completedCount) of \(expectedCount) completions).",
-                     sourceLocation: sourceLocation)
+        if Task.isCancelled {
+            Issue.record("Cancelled while waiting for \(description) (\(completedCount) of \(expectedCount) completions).",
+                         sourceLocation: sourceLocation)
+        } else {
+            Issue.record("Timed out after \(timeout) seconds waiting for \(description) (\(completedCount) of \(expectedCount) completions).",
+                         sourceLocation: sourceLocation)
+        }
 
         return false
     }
@@ -219,6 +231,7 @@ final class Completion: @unchecked Sendable {
         let continuation = withLock { () -> CheckedContinuation<Bool, Never>? in
             defer {
                 waiter = nil
+                timeoutTask?.cancel()
                 timeoutTask = nil
             }
 

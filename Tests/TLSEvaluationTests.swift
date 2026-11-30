@@ -219,7 +219,7 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
 
     // watchOS doesn't perform revocation checking at all.
     #if !os(watchOS)
-    @Test
+    @Test(.timeLimit(seconds: .retriedRequestTimeLimit))
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func revokedCertificateRequestFailsWithRevokedServerTrustPolicy() async {
         // Given
@@ -638,6 +638,7 @@ struct DroppedConnectionRetrierTests {
 extension TimeInterval {
     /// Long enough for a request that times out every time it's tried, plus the delays between retries.
     fileprivate static let retriedRequest: TimeInterval = 75
+    fileprivate static let retriedRequestTimeLimit: TimeInterval = 90
 }
 
 #endif

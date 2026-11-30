@@ -112,15 +112,45 @@ struct StoresInstancesTrait: TestTrait, SuiteTrait, TestScoping {
                       testCase: Test.Case?,
                       performing function: @Sendable () async throws -> Void) async throws {
         guard let limit = TestConcurrencyLimit.shared, !TestConcurrencyLimit.isHeld else {
-            try await withStorage(performing: function)
+            try await withTimeLimit(for: test, onExpiration: {}) { try await withStorage(performing: function) }
             return
         }
 
         await limit.acquire()
-        defer { limit.release() }
+        var isReleased = false
+        defer { if !isReleased { limit.release() } }
 
         try await TestConcurrencyLimit.$isHeld.withValue(true) {
-            try await withStorage(performing: function)
+            // A test that ignores cancellation would otherwise keep its place until it finishes on its own.
+            try await withTimeLimit(for: test, onExpiration: { limit.release(); isReleased = true }) {
+                try await withStorage(performing: function)
+            }
+        }
+    }
+
+    /// Runs `function` under the test's `TestTimeLimit`, recording an issue and calling `onExpiration` if it expires.
+    /// Nested scopes, like a test calling `provideScope` itself, run under the outer test's limit.
+    private func withTimeLimit(for test: Test,
+                               onExpiration: () -> Void,
+                               performing function: @Sendable () async throws -> Void) async throws {
+        guard !TestTimeLimit.isRunning else {
+            try await function()
+            return
+        }
+
+        let seconds = test.traits.compactMap { $0 as? TestTimeLimit }.last?.seconds ?? TestTimeLimit.defaultSeconds
+        var didExpire = false
+        do {
+            try await withDeadline(in: seconds, onExpiration: {
+                didExpire = true
+                Issue.record("\(test.name) didn't finish within \(Int(seconds)) seconds, so it was cancelled.",
+                             sourceLocation: test.sourceLocation)
+                onExpiration()
+            }) {
+                try await TestTimeLimit.$isRunning.withValue(true) { try await function() }
+            }
+        } catch is CancellationError where didExpire {
+            // Already reported as expired.
         }
     }
 
@@ -131,6 +161,88 @@ struct StoresInstancesTrait: TestTrait, SuiteTrait, TestScoping {
             try await function()
         }
     }
+}
+
+/// How long each test may run, once it has a place in `TestConcurrencyLimit`, before `StoresInstancesTrait` records an
+/// issue and cancels it. Without a limit, a test stalled on a wait that never times out, like Alamofire's async API,
+/// hangs the whole run until the CI job times out. Override the limit with `.timeLimit(seconds:)` on a test or suite.
+struct TestTimeLimit: TestTrait, SuiteTrait {
+    static let defaultSeconds: TimeInterval = 30
+
+    let seconds: TimeInterval
+
+    var isRecursive: Bool { true }
+}
+
+@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+extension TestTimeLimit {
+    /// Whether the running test is already under its time limit.
+    @TaskLocal static var isRunning = false
+}
+
+extension Trait where Self == TestTimeLimit {
+    /// Lets each test run for up to `seconds`, rather than `TestTimeLimit.defaultSeconds`.
+    static func timeLimit(seconds: TimeInterval) -> Self { Self(seconds: seconds) }
+}
+
+/// A back-deployable equivalent of SE-0526's `withDeadline(in:)`, built the way its discussion recommended for older
+/// runtimes: a task group racing `operation` against a sleep, each in a child task, where the first to finish cancels
+/// the other.
+///
+/// If the deadline passes first, this calls `onExpiration`, cancels `operation`, and then waits for it, returning or
+/// throwing whatever `operation` does in response to cancellation, just like `withDeadline`. Cancelling the calling task
+/// cancels `operation` too, without calling `onExpiration`.
+@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+func withDeadline<Return: Sendable>(in seconds: TimeInterval,
+                                    onExpiration: () -> Void = {},
+                                    operation: @Sendable () async throws -> Return) async throws -> Return {
+    try await withoutActuallyEscaping(operation) { operation in
+        let result = await withTaskGroup(of: DeadlineRace<Return>.self) { group in
+            group.addTask {
+                do {
+                    return try await .finished(.success(operation()))
+                } catch {
+                    return .finished(.failure(error))
+                }
+            }
+            group.addTask {
+                do {
+                    try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                    return .expired
+                } catch {
+                    return .cancelled
+                }
+            }
+
+            switch await group.next() {
+            case let .finished(result):
+                group.cancelAll()
+                return result
+            case .expired:
+                group.cancelAll()
+                onExpiration()
+            case .cancelled:
+                // The calling task was cancelled, which cancels `operation` too.
+                break
+            case nil:
+                fatalError("withDeadline's task group finished without a result.")
+            }
+
+            guard case let .finished(result) = await group.next() else {
+                fatalError("withDeadline's operation finished without a result.")
+            }
+
+            return result
+        }
+
+        return try result.get()
+    }
+}
+
+private enum DeadlineRace<Return: Sendable>: Sendable {
+    case finished(Result<Return, any Error>)
+    case expired
+    case cancelled
 }
 
 @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
@@ -195,5 +307,59 @@ struct TestLifetimesTests {
 
         // Then
         #expect(weakProbe.probe == nil)
+    }
+}
+
+@Suite
+struct DeadlineTests {
+    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+    @Test
+    func operationFinishingBeforeDeadlineReturnsItsValue() async throws {
+        var didExpire = false
+        let value = try await withDeadline(in: 60, onExpiration: { didExpire = true }) { 42 }
+
+        #expect(value == 42)
+        #expect(!didExpire)
+    }
+
+    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+    @Test
+    func operationErrorBeforeDeadlineIsThrown() async {
+        struct LocalError: Error {}
+
+        await #expect(throws: LocalError.self) {
+            try await withDeadline(in: 60) { throw LocalError() }
+        }
+    }
+
+    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+    @Test
+    func expiredDeadlineCancelsOperationAndReturnsItsResponse() async throws {
+        var didExpire = false
+        let wasCancelled = try await withDeadline(in: 0.1, onExpiration: { didExpire = true }) {
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
+            return Task.isCancelled
+        }
+
+        #expect(didExpire)
+        #expect(wasCancelled)
+    }
+
+    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+    @Test
+    func cancellingCallerCancelsOperationWithoutExpiring() async throws {
+        let task = Task {
+            var didExpire = false
+            let wasCancelled = try await withDeadline(in: 60, onExpiration: { didExpire = true }) {
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                return Task.isCancelled
+            }
+            return (wasCancelled, didExpire)
+        }
+        task.cancel()
+        let (wasCancelled, didExpire) = try await task.value
+
+        #expect(wasCancelled)
+        #expect(!didExpire)
     }
 }

@@ -69,12 +69,20 @@ jobs:
       - uses: jdx/mise-action@v5
       - name: ${{ matrix.name }}
         run: mise run test:macos
+      # A job that hits its timeout is cancelled, not failed.
       - name: Upload Result File
         uses: actions/upload-artifact@v7
-        if: ${{ failure() }}
+        if: ${{ failure() || cancelled() }}
         with:
           name: "${{ matrix.name }}.xcresult"
           path: "${{ matrix.name }}.xcresult"
+      - name: Upload Firewalk Log
+        uses: actions/upload-artifact@v7
+        if: ${{ failure() || cancelled() }}
+        with:
+          name: "${{ matrix.name }} Firewalk Log"
+          path: .build/firewalk.log
+          if-no-files-found: ignore
   Catalyst:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runsOn }}
@@ -116,12 +124,20 @@ jobs:
       - uses: jdx/mise-action@v5
       - name: ${{ matrix.name }}
         run: mise run test:catalyst
+      # A job that hits its timeout is cancelled, not failed.
       - name: Upload Result File
         uses: actions/upload-artifact@v7
-        if: ${{ failure() }}
+        if: ${{ failure() || cancelled() }}
         with:
           name: "${{ matrix.name }}.xcresult"
           path: "${{ matrix.name }}.xcresult"
+      - name: Upload Firewalk Log
+        uses: actions/upload-artifact@v7
+        if: ${{ failure() || cancelled() }}
+        with:
+          name: "${{ matrix.name }} Firewalk Log"
+          path: .build/firewalk.log
+          if-no-files-found: ignore
   iOS:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runsOn }}
@@ -181,12 +197,20 @@ jobs:
       - uses: jdx/mise-action@v5
       - name: ${{ matrix.name }}
         run: mise run test:ios "${{ matrix.os }}" "${{ matrix.device }}"
+      # A job that hits its timeout is cancelled, not failed.
       - name: Upload Result File
         uses: actions/upload-artifact@v7
-        if: ${{ failure() }}
+        if: ${{ failure() || cancelled() }}
         with:
           name: "${{ matrix.name }}.xcresult"
           path: "${{ matrix.name }}.xcresult"
+      - name: Upload Firewalk Log
+        uses: actions/upload-artifact@v7
+        if: ${{ failure() || cancelled() }}
+        with:
+          name: "${{ matrix.name }} Firewalk Log"
+          path: .build/firewalk.log
+          if-no-files-found: ignore
   tvOS:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runsOn }}
@@ -241,12 +265,20 @@ jobs:
       - uses: jdx/mise-action@v5
       - name: ${{ matrix.name }}
         run: mise run test:tvos "${{ matrix.os }}" "${{ matrix.device }}"
+      # A job that hits its timeout is cancelled, not failed.
       - name: Upload Result File
         uses: actions/upload-artifact@v7
-        if: ${{ failure() }}
+        if: ${{ failure() || cancelled() }}
         with:
           name: "${{ matrix.name }}.xcresult"
           path: "${{ matrix.name }}.xcresult"
+      - name: Upload Firewalk Log
+        uses: actions/upload-artifact@v7
+        if: ${{ failure() || cancelled() }}
+        with:
+          name: "${{ matrix.name }} Firewalk Log"
+          path: .build/firewalk.log
+          if-no-files-found: ignore
   visionOS:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runsOn }}
@@ -301,12 +333,20 @@ jobs:
       - uses: jdx/mise-action@v5
       - name: ${{ matrix.name }}
         run: mise run test:visionos "${{ matrix.os }}" "${{ matrix.device }}"
+      # A job that hits its timeout is cancelled, not failed.
       - name: Upload Result File
         uses: actions/upload-artifact@v7
-        if: ${{ failure() }}
+        if: ${{ failure() || cancelled() }}
         with:
           name: "${{ matrix.name }}.xcresult"
           path: "${{ matrix.name }}.xcresult"
+      - name: Upload Firewalk Log
+        uses: actions/upload-artifact@v7
+        if: ${{ failure() || cancelled() }}
+        with:
+          name: "${{ matrix.name }} Firewalk Log"
+          path: .build/firewalk.log
+          if-no-files-found: ignore
   watchOS:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runsOn }}
@@ -361,12 +401,20 @@ jobs:
       - uses: jdx/mise-action@v5
       - name: ${{ matrix.name }}
         run: mise run test:watchos "${{ matrix.os }}" "${{ matrix.device }}"
+      # A job that hits its timeout is cancelled, not failed.
       - name: Upload Result File
         uses: actions/upload-artifact@v7
-        if: ${{ failure() }}
+        if: ${{ failure() || cancelled() }}
         with:
           name: "${{ matrix.name }}.xcresult"
           path: "${{ matrix.name }}.xcresult"
+      - name: Upload Firewalk Log
+        uses: actions/upload-artifact@v7
+        if: ${{ failure() || cancelled() }}
+        with:
+          name: "${{ matrix.name }} Firewalk Log"
+          path: .build/firewalk.log
+          if-no-files-found: ignore
   SPM:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runsOn }}
