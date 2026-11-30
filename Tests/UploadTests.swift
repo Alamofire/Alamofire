@@ -460,6 +460,7 @@ struct UploadMultipartFormDataTestCase {
         await executeMultipartFormDataUploadRequestWithProgress(streamFromDisk: true)
     }
 
+    #if canImport(ObjectiveC) // Overriding SessionDelegate's URLSession methods needs the Objective-C runtime.
     @Test
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadProgressCompletesWhenURLSessionReportsNoSentBytes() async {
@@ -486,6 +487,7 @@ struct UploadMultipartFormDataTestCase {
         #expect(response.error == nil)
         #expect(uploadProgressValues.value == [1.0])
     }
+    #endif
 
     @Test
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
@@ -976,6 +978,7 @@ struct UploadRequestEventsTestCase {
     }
 }
 
+#if canImport(ObjectiveC)
 /// Drops URLSession's sent-bytes callbacks, as URLSession itself sometimes does before completing a task.
 private final class SentBytesDroppingSessionDelegate: SessionDelegate, @unchecked Sendable {
     override func urlSession(_ session: URLSession,
@@ -984,3 +987,4 @@ private final class SentBytesDroppingSessionDelegate: SessionDelegate, @unchecke
                              totalBytesSent: Int64,
                              totalBytesExpectedToSend: Int64) {}
 }
+#endif

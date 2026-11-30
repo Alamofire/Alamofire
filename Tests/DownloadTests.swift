@@ -230,6 +230,7 @@ struct DownloadResponseTests {
         #expect(progressValues.value.count { $0 == 1.0 } == 1, "complete download progress should be reported once")
     }
 
+    #if canImport(ObjectiveC) // Overriding SessionDelegate's URLSession methods needs the Objective-C runtime.
     @Test
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadProgressCompletesWhenURLSessionReportsNoWrittenBytes() async {
@@ -299,6 +300,7 @@ struct DownloadResponseTests {
         #expect(progressValues.first.map { $0 > 0 && $0 < 1 } == true)
         #expect(progressValues.last == 1.0)
     }
+    #endif
 
     @Test
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
@@ -1194,6 +1196,7 @@ struct DownloadResponseTryMapErrorTestCase {
     }
 }
 
+#if canImport(ObjectiveC)
 /// Drops URLSession's written-bytes callbacks, as URLSession itself sometimes does before completing a task.
 private final class WrittenBytesDroppingSessionDelegate: SessionDelegate, @unchecked Sendable {
     override func urlSession(_ session: URLSession,
@@ -1202,3 +1205,4 @@ private final class WrittenBytesDroppingSessionDelegate: SessionDelegate, @unche
                              totalBytesWritten: Int64,
                              totalBytesExpectedToWrite: Int64) {}
 }
+#endif
