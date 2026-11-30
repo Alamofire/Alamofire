@@ -146,7 +146,8 @@ jobs:
       RESULT: "${{ matrix.name }}.xcresult"
       # Hosted simulators starve the test process more easily than the self-hosted Macs.
       ALAMOFIRE_TEST_CONCURRENCY: ${{ startsWith(matrix.runsOn, 'self-') && '4' || '2' }}
-    timeout-minutes: 15
+    # Slow hosted VMs double the usual 4–12 minutes, and unusable-runtime handling can add 10 more.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -219,7 +220,8 @@ jobs:
       RESULT: "${{ matrix.name }}.xcresult"
       # Hosted simulators starve the test process more easily than the self-hosted Macs.
       ALAMOFIRE_TEST_CONCURRENCY: ${{ startsWith(matrix.runsOn, 'self-') && '4' || '2' }}
-    timeout-minutes: 15
+    # Slow hosted VMs double the usual 4–12 minutes, and unusable-runtime handling can add 10 more.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -287,7 +289,8 @@ jobs:
       RESULT: "${{ matrix.name }}.xcresult"
       # Hosted simulators starve the test process more easily than the self-hosted Macs.
       ALAMOFIRE_TEST_CONCURRENCY: ${{ startsWith(matrix.runsOn, 'self-') && '4' || '2' }}
-    timeout-minutes: 15
+    # Slow hosted VMs double the usual 4–12 minutes, and unusable-runtime handling can add 10 more.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -355,7 +358,8 @@ jobs:
       RESULT: "${{ matrix.name }}.xcresult"
       # Hosted simulators starve the test process more easily than the self-hosted Macs.
       ALAMOFIRE_TEST_CONCURRENCY: ${{ startsWith(matrix.runsOn, 'self-') && '4' || '2' }}
-    timeout-minutes: 15
+    # Slow hosted VMs double the usual 4–12 minutes, and unusable-runtime handling can add 10 more.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
