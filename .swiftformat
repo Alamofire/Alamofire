@@ -31,6 +31,7 @@
 --enable isEmpty
 --disable andOperator
 --disable docComments
+--disable extensionAttributes
 --disable noForceTryInTests
 --disable noForceUnwrapInTests
 --disable opaqueGenericParameters
