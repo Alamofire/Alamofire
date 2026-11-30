@@ -524,10 +524,11 @@ jobs:
           swift build --build-tests -c debug -Xlinker /INCREMENTAL:NO -v
   CodeQL:
     name: Analyze with CodeQL
-    runs-on: macOS-26
+    runs-on: xcode-27
     env:
-      DEVELOPER_DIR: "/Applications/Xcode_26.6.app/Contents/Developer"
-    timeout-minutes: 20
+      DEVELOPER_DIR: "/Applications/Xcode_27.2.app/Contents/Developer"
+    # CodeQL's tracing makes the build take 9–19 minutes on hosted runners.
+    timeout-minutes: 30
     steps:
       - name: Clone
         uses: actions/checkout@v7
