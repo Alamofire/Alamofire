@@ -227,6 +227,77 @@ struct DownloadResponseTests {
         } else {
             Issue.record("last item in progressValues should not be nil")
         }
+        #expect(progressValues.value.count { $0 == 1.0 } == 1, "complete download progress should be reported once")
+    }
+
+    @Test
+    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+    func downloadProgressCompletesWhenURLSessionReportsNoWrittenBytes() async {
+        // Given
+        let session = stored(Session.independent(delegate: WrittenBytesDroppingSessionDelegate()))
+        let didComplete = Completion("download should complete")
+        let progressValues = Capture<[Double]>([])
+        let response = Capture<DownloadResponse<URL?, AFError>?>()
+
+        // When
+        session.download(.bytes(1024))
+            .downloadProgress(queue: session.rootQueue) { progress in
+                progressValues.write { $0.append(progress.fractionCompleted) }
+            }
+            .response { resp in
+                response.value = resp
+                didComplete.complete()
+            }
+
+        await didComplete.wait()
+
+        // Then
+        #expect(response.error == nil)
+        #expect(progressValues.value == [1.0])
+    }
+
+    @Test
+    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+    func resumedDownloadProgressCompletesWhenURLSessionReportsNoWrittenBytes() async {
+        // Given
+        let session = stored(Session.independent())
+        let droppingSession = stored(Session.independent(delegate: WrittenBytesDroppingSessionDelegate()))
+        let didCancel = Completion("download should be cancelled")
+        let didComplete = Completion("resumed download should complete")
+        let progressValues = Capture<[Double]>([])
+        let response = Capture<DownloadResponse<URL?, AFError>?>()
+
+        let download = session.download(.download(10_000_000))
+        download.downloadProgress(queue: session.rootQueue) { [unowned download] progress in
+            if progress.completedUnitCount > 0, !download.isCancelled {
+                download.cancel(producingResumeData: true)
+            }
+        }
+        download.response { _ in didCancel.complete() }
+        await didCancel.wait()
+
+        guard let resumeData = download.resumeData else {
+            Issue.record("resumeData should not be nil")
+            return
+        }
+
+        // When
+        droppingSession.download(resumingWith: resumeData)
+            .downloadProgress(queue: droppingSession.rootQueue) { progress in
+                progressValues.write { $0.append(progress.fractionCompleted) }
+            }
+            .response { resp in
+                response.value = resp
+                didComplete.complete()
+            }
+
+        await didComplete.wait()
+
+        // Then: the resume offset, then the rest once the task completes.
+        #expect(response.error == nil)
+        #expect(progressValues.count == 2)
+        #expect(progressValues.first.map { $0 > 0 && $0 < 1 } == true)
+        #expect(progressValues.last == 1.0)
     }
 
     @Test
@@ -755,6 +826,8 @@ struct DownloadResumeDataTestCase {
         #expect(response2.result?.failure == nil)
 
         progressValues.value.forEach { #expect($0 > 0) }
+        #expect(progressValues.last == 1.0)
+        #expect(progressValues.value.count { $0 == 1.0 } == 1, "complete download progress should be reported once")
     }
 
     @Test
@@ -1119,4 +1192,13 @@ struct DownloadResponseTryMapErrorTestCase {
 
         #expect(response.metrics != nil)
     }
+}
+
+/// Drops URLSession's written-bytes callbacks, as URLSession itself sometimes does before completing a task.
+private final class WrittenBytesDroppingSessionDelegate: SessionDelegate, @unchecked Sendable {
+    override func urlSession(_ session: URLSession,
+                             downloadTask: URLSessionDownloadTask,
+                             didWriteData bytesWritten: Int64,
+                             totalBytesWritten: Int64,
+                             totalBytesExpectedToWrite: Int64) {}
 }

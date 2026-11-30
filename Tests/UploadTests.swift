@@ -271,6 +271,7 @@ struct UploadDataTestCase {
         } else {
             Issue.record("last item in uploadProgressValues should not be nil")
         }
+        #expect(uploadProgressValues.value.count { $0 == 1.0 } == 1, "complete upload progress should be reported once")
 
         var previousDownloadProgress: Double = downloadProgressValues.first ?? 0.0
 
@@ -457,6 +458,33 @@ struct UploadMultipartFormDataTestCase {
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadingMultipartFormDataWhileStreamingFromDiskMonitorsProgress() async {
         await executeMultipartFormDataUploadRequestWithProgress(streamFromDisk: true)
+    }
+
+    @Test
+    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+    func uploadProgressCompletesWhenURLSessionReportsNoSentBytes() async {
+        // Given
+        let session = stored(Session.independent(delegate: SentBytesDroppingSessionDelegate()))
+        let uploadData = Data(String(repeating: "Lorem ipsum dolor sit amet.", count: 10_000).utf8)
+        let didComplete = Completion("upload should complete")
+        let uploadProgressValues = Capture<[Double]>([])
+        let response = Capture<DataResponse<Data?, AFError>?>()
+
+        // When
+        session.upload(uploadData, to: Endpoint.method(.post))
+            .uploadProgress(queue: session.rootQueue) { progress in
+                uploadProgressValues.write { $0.append(progress.fractionCompleted) }
+            }
+            .response { resp in
+                response.value = resp
+                didComplete.complete()
+            }
+
+        await didComplete.wait()
+
+        // Then
+        #expect(response.error == nil)
+        #expect(uploadProgressValues.value == [1.0])
     }
 
     @Test
@@ -797,6 +825,7 @@ struct UploadMultipartFormDataTestCase {
         } else {
             Issue.record("last item in uploadProgressValues should not be nil")
         }
+        #expect(uploadProgressValues.value.count { $0 == 1.0 } == 1, "complete upload progress should be reported once")
 
         var previousDownloadProgress: Double = downloadProgressValues.first ?? 0.0
 
@@ -945,4 +974,13 @@ struct UploadRequestEventsTestCase {
         // Then
         #expect(request.state == .cancelled)
     }
+}
+
+/// Drops URLSession's sent-bytes callbacks, as URLSession itself sometimes does before completing a task.
+private final class SentBytesDroppingSessionDelegate: SessionDelegate, @unchecked Sendable {
+    override func urlSession(_ session: URLSession,
+                             task: URLSessionTask,
+                             didSendBodyData bytesSent: Int64,
+                             totalBytesSent: Int64,
+                             totalBytesExpectedToSend: Int64) {}
 }

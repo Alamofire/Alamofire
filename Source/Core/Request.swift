@@ -522,6 +522,8 @@ public class Request: @unchecked Sendable {
 
         mutableState.write { $0.error = $0.error ?? error }
 
+        if error == nil { reportUnreportedProgress(of: task) }
+
         let validators = validators.read(\.self)
         validators.forEach { $0() }
 
@@ -679,6 +681,19 @@ public class Request: @unchecked Sendable {
             mutableState.responseSerializerCompletions = []
             mutableState.isResponseSerializerEnqueued = false
         }
+    }
+
+    /// Called when `task` completes successfully. URLSession can complete a task without reporting its last progress,
+    /// sometimes without reporting any, so this reports whatever the task transferred beyond what was already reported.
+    /// Progress that was already reported in full isn't reported again.
+    ///
+    /// - Parameter task: The completed `URLSessionTask`.
+    func reportUnreportedProgress(of task: URLSessionTask) {
+        let expected = task.countOfBytesExpectedToSend
+        let sent = min(task.countOfBytesSent, expected)
+        guard expected > 0, sent > uploadProgress.completedUnitCount else { return }
+
+        updateUploadProgress(totalBytesSent: sent, totalBytesExpectedToSend: expected)
     }
 
     /// Called when updating the upload progress.
