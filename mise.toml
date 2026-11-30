@@ -188,10 +188,12 @@ run_xcodebuild() {
     eval "local args=(${ARGS:-})"
     local plan_args=()
     if [ -n "$plan" ]; then plan_args=(-testPlan "$plan"); fi
+    local raw_log=".build/xcodebuild-$name.log"
+    mkdir -p .build
     xcodebuild_step() {
         # Busy CI machines can take a while to boot a simulator.
         xcodebuild -project Alamofire.xcodeproj -scheme "$scheme" -destination "$destination" -destination-timeout 120 \
-            "${plan_args[@]}" "$@" 2>&1 | xcbeautify ${GITHUB_ACTIONS:+--renderer github-actions}
+            "${plan_args[@]}" "$@" 2>&1 | tee "$raw_log" | xcbeautify ${GITHUB_ACTIONS:+--renderer github-actions}
     }
 
     if [ -z "$simulator" ]; then
@@ -229,7 +231,54 @@ run_xcodebuild() {
             return 1
         fi
     fi
-    xcodebuild_step -resultBundlePath "$result" "${args[@]}" test-without-building
+
+    if [ "${CI:-}" != true ]; then
+        xcodebuild_step -resultBundlePath "$result" "${args[@]}" test-without-building
+        return
+    fi
+
+    # Hosted images sometimes lose the runtime mid-job (actions/runner-images#14946), and the test runner then fails to
+    # launch or connect. Retry once when that happens before any test ran.
+    local attempt
+    for attempt in 1 2; do
+        if xcodebuild_step -resultBundlePath "$result" "${args[@]}" test-without-building; then return; fi
+        if [ "$attempt" = 2 ] || ! runner_never_connected "$raw_log"; then return 1; fi
+        echo "The test runner didn't start, so rebooting the simulator and testing again."
+        rm -rf "$result"
+        xcrun simctl shutdown "$simulator" > /dev/null 2>&1 || true
+        wait_for_runtimes "$runtime_platform_id"
+        boot_simulator "$simulator" "$boot_log"
+        if ! wait_for_boot 240; then
+            echo "The simulator didn't finish booting for the retry." >&2
+            boot_diagnostics "$simulator" "$boot_log" >&2
+            return 1
+        fi
+    done
+}
+
+# runner_never_connected LOG
+# Whether xcodebuild's output in LOG shows the test runner failing to launch or connect before any test started.
+runner_never_connected() {
+    ! grep -qE "Test Suite '.*' started|Test run started" "$1" \
+        && grep -qE "before establishing connection|never finished bootstrapping|never began executing tests|Unable to boot|launchd_sim|Process spawn via launchd failed|LaunchdSimError" "$1"
+}
+
+# wait_for_runtimes PLATFORM_ID
+# Hosted images register some runtimes twice, and CoreSimulator keeps deleting and re-adding the unusable copy, which
+# hides the runtime from simctl while it does (actions/runner-images#14946). Waits up to 5 minutes until every image
+# for PLATFORM_ID, such as com.apple.platform.watchsimulator, is Ready or Unusable.
+wait_for_runtimes() {
+    local busy=""
+    for _ in $(seq 1 60); do
+        # simctl can fail while CoreSimulator is mid-change, which counts as busy rather than ending the task.
+        busy=$(xcrun simctl runtime list -j | jq -r --arg platform "$1" '
+            [.[] | select(.platformIdentifier == $platform and .state != "Ready" and .state != "Unusable")
+                | "\(.version) (\(.state))"] | join(", ")') || busy="the runtime list failed"
+        [ -z "$busy" ] && return
+        echo "Waiting for runtime images to settle: $busy"
+        sleep 5
+    done
+    echo "Runtime images are still changing, so continuing: $busy"
 }
 
 # boot_simulator ID LOG
@@ -271,19 +320,37 @@ test_on_simulator() {
     local platform=$1 family=$2 os=$3 device=$4
     local runtime_platform="$platform"
     [ "$platform" = visionOS ] && runtime_platform=xrOS
+    local runtime_platform_id=""
+    case "$platform" in
+        iOS) runtime_platform_id=com.apple.platform.iphonesimulator ;;
+        tvOS) runtime_platform_id=com.apple.platform.appletvsimulator ;;
+        watchOS) runtime_platform_id=com.apple.platform.watchsimulator ;;
+        visionOS) runtime_platform_id=com.apple.platform.xrsimulator ;;
+    esac
     # Newest runtime first and, among runtimes of the same version, the most general one, rather than one made for a
     # single device like the iPhone Duo. Prints the device's ID, name, OS, how many runtimes share its runtime
     # identifier, and when it was last used.
+    find_simulator() {
+        jq -nr --argjson runtimes "$(xcrun simctl list runtimes available -j)" \
+            --argjson devices "$(xcrun simctl list devices available -j)" \
+            --arg platform "$runtime_platform" --arg os "$os" --arg device "$device" --arg family "$family" '
+            ($runtimes.runtimes | map(select(.platform == $platform)) | sort_by([(.version | split(".") | map(tonumber)), (.supportedDeviceTypes | length)])) as $all
+            | [$all | map(select($os == "" or .version == $os)) | reverse[] as $runtime
+                | ($devices.devices[$runtime.identifier] // [])[]
+                | select(if $device == "" then (.name | startswith($family)) else .name == $device end)
+                | "\(.udid)|\(.name)|\($runtime.version)|\([$all[] | select(.identifier == $runtime.identifier)] | length)|\(.lastUsedAt // "never")"]
+            | first // empty'
+    }
     local picked id name version shared last_used
-    picked=$(jq -nr --argjson runtimes "$(xcrun simctl list runtimes available -j)" \
-        --argjson devices "$(xcrun simctl list devices available -j)" \
-        --arg platform "$runtime_platform" --arg os "$os" --arg device "$device" --arg family "$family" '
-        ($runtimes.runtimes | map(select(.platform == $platform)) | sort_by([(.version | split(".") | map(tonumber)), (.supportedDeviceTypes | length)])) as $all
-        | [$all | map(select($os == "" or .version == $os)) | reverse[] as $runtime
-            | ($devices.devices[$runtime.identifier] // [])[]
-            | select(if $device == "" then (.name | startswith($family)) else .name == $device end)
-            | "\(.udid)|\(.name)|\($runtime.version)|\([$all[] | select(.identifier == $runtime.identifier)] | length)|\(.lastUsedAt // "never")"]
-        | first // empty')
+    if [ "${CI:-}" = true ]; then wait_for_runtimes "$runtime_platform_id"; fi
+    picked=$(find_simulator)
+    if [ -z "$picked" ] && [ "${CI:-}" = true ]; then
+        # A runtime CoreSimulator dropped mid-cleanup can stay missing until it's rescanned (actions/runner-images#14946).
+        echo "Couldn't find a simulator, so rescanning the simulator runtimes."
+        xcrun simctl runtime scan-and-mount || true
+        wait_for_runtimes "$runtime_platform_id"
+        picked=$(find_simulator)
+    fi
     IFS="|" read -r id name version shared last_used <<< "$picked"
 
     if [ -n "$id" ] && [ -n "$os" ] && [ "$shared" -gt 1 ]; then
