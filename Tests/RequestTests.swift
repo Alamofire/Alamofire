@@ -714,7 +714,7 @@ struct RequestResponseTestCase {
                 request.cancel()
             }
         }
-        let request = session.request(.default)
+        let request = session.request(.delay(10))
         request.response { _ in
             didFinish.complete()
         }
