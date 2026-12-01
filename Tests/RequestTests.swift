@@ -345,7 +345,7 @@ struct RequestResponseTestCase {
         let responses = Capture<[DataResponse<TestResponse, AFError>]>([])
 
         // When
-        DispatchQueue.concurrentPerform(iterations: count) { _ in
+        await concurrentlyPerform(iterations: count) { _ in
             session.request(.default).responseDecodable(of: TestResponse.self) { resp in
                 responses.write { $0.append(resp) }
                 expectation.complete()

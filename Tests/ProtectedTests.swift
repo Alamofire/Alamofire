@@ -27,16 +27,17 @@ import Alamofire
 import Foundation
 import Testing
 
-@Suite
+@Suite(.storesInstances)
 struct ProtectedTests {
     @Test
-    func protectedValuesAreAccessedSafely() {
+    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+    func protectedValuesAreAccessedSafely() async {
         // Given
         let initialValue = "value"
         let protected = Protected<String>(initialValue)
 
         // When
-        DispatchQueue.concurrentPerform(iterations: 10_000) { i in
+        await concurrentlyPerform(iterations: 10_000) { i in
             _ = protected.read { $0 }
             protected.write("\(i)")
         }
@@ -46,13 +47,14 @@ struct ProtectedTests {
     }
 
     @Test
-    func protectedAPIIsSafe() {
+    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+    func protectedAPIIsSafe() async {
         // Given
         let initialValue = "value"
         let protected = Protected<String>(initialValue)
 
         // When
-        DispatchQueue.concurrentPerform(iterations: 10_000) { i in
+        await concurrentlyPerform(iterations: 10_000) { i in
             _ = protected.read { $0 }
             protected.write("\(i)")
         }
@@ -62,17 +64,18 @@ struct ProtectedTests {
     }
 }
 
-@Suite
+@Suite(.storesInstances)
 struct ProtectedWrapperTests {
     let value = Protected("value")
 
     @Test
-    func wrappedValuesAreAccessedSafely() {
+    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+    func wrappedValuesAreAccessedSafely() async {
         // Given
         let initialValue = value.read { $0 }
 
         // When
-        DispatchQueue.concurrentPerform(iterations: 10_000) { i in
+        await concurrentlyPerform(iterations: 10_000) { i in
             _ = value.read { $0 }
             value.write("\(i)")
         }

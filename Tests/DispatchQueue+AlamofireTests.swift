@@ -34,6 +34,18 @@ extension DispatchQueue {
     }
 }
 
+/// Runs `DispatchQueue.concurrentPerform` on a global queue and waits for it to finish. Calling `concurrentPerform`
+/// directly from a test would block one of Swift concurrency's few threads, which every test shares, until it finishes.
+@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+func concurrentlyPerform(iterations: Int, execute work: @escaping @Sendable (Int) -> Void) async {
+    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+        DispatchQueue.global().async {
+            DispatchQueue.concurrentPerform(iterations: iterations, execute: work)
+            continuation.resume()
+        }
+    }
+}
+
 /// Runs `assertions` on `queue` and waits for them.
 ///
 /// Running synchronously keeps the assertions in the calling test's task, so any issues they record belong to that test.

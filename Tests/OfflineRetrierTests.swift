@@ -3,12 +3,13 @@
 import Dispatch
 import Testing
 
-@Suite
+// Sessions aren't stored, since these tests check that deinitializing them stops the monitor.
+@Suite(.storesInstances)
 struct OfflineRetrierTests {
     @Test
     func requestIsRetriedWhenConnectivityIsRestored() async {
         // Given
-        let session = Session()
+        let session = Session.independent()
         let didStop = Protected(false)
         let monitor = PathMonitor { queue, onResult in
             queue.async {
@@ -35,7 +36,7 @@ struct OfflineRetrierTests {
     @Test
     func requestIsNotRetriedWhenTheErrorIsNotOfflineError() async {
         // Given
-        let session = Session()
+        let session = Session.independent()
         let didStop = Protected(false)
         let monitor = PathMonitor { queue, onResult in
             queue.async {
@@ -62,7 +63,7 @@ struct OfflineRetrierTests {
     @Test
     func requestIsNotRetriedWhenPathTimesOut() async {
         // Given
-        let session = Session()
+        let session = Session.independent()
         let didStop = Protected(false)
         let pathAvailable: Protected<DispatchWorkItem?> = .init(nil)
         let monitor = PathMonitor { queue, onResult in
@@ -106,7 +107,7 @@ struct OfflineRetrierTests {
 
         // When
         let retrier = OfflineRetrier(monitor: monitor, maximumWait: .milliseconds(500)) { _ in true }
-        let session = Session(interceptor: retrier)
+        let session = Session.independent(interceptor: retrier)
         // When: multiple requests are started which initially fail due to validation.
         async let first = session.request(.endpoints(.status(404), .get)).validate().serializingData().result
         async let second = session.request(.endpoints(.status(404), .get)).validate().serializingData().result
@@ -139,7 +140,7 @@ struct OfflineRetrierTests {
 
         // When
         let retrier = OfflineRetrier(monitor: monitor, maximumWait: .milliseconds(500)) { _ in true }
-        let session = Session(interceptor: retrier)
+        let session = Session.independent(interceptor: retrier)
         // When: multiple requests are started which initially fail due to validation.
         async let first = session.request(.endpoints(.status(404), .get)).validate().serializingData().result
         async let second = session.request(.endpoints(.status(404), .get)).validate().serializingData().result
@@ -184,7 +185,7 @@ struct OfflineRetrierTests {
 
         // When
         let retrier = OfflineRetrier(monitor: monitor, maximumWait: .milliseconds(10)) { _ in true }
-        let session = Session(interceptor: retrier)
+        let session = Session.independent(interceptor: retrier)
         // When: multiple requests are started which initially fail due to validation.
         async let first = session.request(.endpoints(.status(404), .get)).validate().serializingData().result
         async let second = session.request(.endpoints(.status(404), .get)).validate().serializingData().result

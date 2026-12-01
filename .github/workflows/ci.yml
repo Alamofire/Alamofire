@@ -34,7 +34,8 @@ jobs:
     env:
       DEVELOPER_DIR: "/Applications/${{ matrix.xcode }}.app/Contents/Developer"
       RESULT: "${{ matrix.name }}.xcresult"
-    timeout-minutes: 10
+    # Slow hosted VMs can more than double the usual 3–7 minutes of building and testing.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -83,13 +84,21 @@ jobs:
           name: "${{ matrix.name }} Firewalk Log"
           path: .build/firewalk.log
           if-no-files-found: ignore
+      - name: Upload Diagnostics
+        uses: actions/upload-artifact@v7
+        if: ${{ failure() || cancelled() }}
+        with:
+          name: "${{ matrix.name }} Diagnostics"
+          path: .build/diagnostics
+          if-no-files-found: ignore
   Catalyst:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runsOn }}
     env:
       DEVELOPER_DIR: /Applications/${{ matrix.xcode }}.app/Contents/Developer
       RESULT: "${{ matrix.name }}.xcresult"
-    timeout-minutes: 10
+    # Slow hosted VMs can more than double the usual 3–7 minutes of building and testing.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -137,6 +146,13 @@ jobs:
         with:
           name: "${{ matrix.name }} Firewalk Log"
           path: .build/firewalk.log
+          if-no-files-found: ignore
+      - name: Upload Diagnostics
+        uses: actions/upload-artifact@v7
+        if: ${{ failure() || cancelled() }}
+        with:
+          name: "${{ matrix.name }} Diagnostics"
+          path: .build/diagnostics
           if-no-files-found: ignore
   iOS:
     name: ${{ matrix.name }}
@@ -212,6 +228,13 @@ jobs:
           name: "${{ matrix.name }} Firewalk Log"
           path: .build/firewalk.log
           if-no-files-found: ignore
+      - name: Upload Diagnostics
+        uses: actions/upload-artifact@v7
+        if: ${{ failure() || cancelled() }}
+        with:
+          name: "${{ matrix.name }} Diagnostics"
+          path: .build/diagnostics
+          if-no-files-found: ignore
   tvOS:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runsOn }}
@@ -280,6 +303,13 @@ jobs:
         with:
           name: "${{ matrix.name }} Firewalk Log"
           path: .build/firewalk.log
+          if-no-files-found: ignore
+      - name: Upload Diagnostics
+        uses: actions/upload-artifact@v7
+        if: ${{ failure() || cancelled() }}
+        with:
+          name: "${{ matrix.name }} Diagnostics"
+          path: .build/diagnostics
           if-no-files-found: ignore
   visionOS:
     name: ${{ matrix.name }}
@@ -350,6 +380,13 @@ jobs:
           name: "${{ matrix.name }} Firewalk Log"
           path: .build/firewalk.log
           if-no-files-found: ignore
+      - name: Upload Diagnostics
+        uses: actions/upload-artifact@v7
+        if: ${{ failure() || cancelled() }}
+        with:
+          name: "${{ matrix.name }} Diagnostics"
+          path: .build/diagnostics
+          if-no-files-found: ignore
   watchOS:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runsOn }}
@@ -418,6 +455,13 @@ jobs:
         with:
           name: "${{ matrix.name }} Firewalk Log"
           path: .build/firewalk.log
+          if-no-files-found: ignore
+      - name: Upload Diagnostics
+        uses: actions/upload-artifact@v7
+        if: ${{ failure() || cancelled() }}
+        with:
+          name: "${{ matrix.name }} Diagnostics"
+          path: .build/diagnostics
           if-no-files-found: ignore
   SPM:
     name: ${{ matrix.name }}
