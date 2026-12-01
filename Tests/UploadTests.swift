@@ -848,10 +848,10 @@ struct UploadRetryTests {
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataUploadRetriesCorrectly() async {
         // Given
-        let endpoint = Endpoint(path: .delay(interval: 1),
+        let endpoint = Endpoint(path: .delay(interval: 10),
                                 method: .post,
                                 headers: [.contentType("text/plain")],
-                                timeout: 0.1)
+                                timeout: 0.01)
         let didRetry = Completion("request did retry")
         let retrier = InspectorInterceptor(SingleRetrier(), onRetry: { _ in didRetry.complete() })
         let session = stored(Session.independent(interceptor: retrier))

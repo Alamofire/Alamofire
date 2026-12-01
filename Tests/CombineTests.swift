@@ -231,7 +231,7 @@ struct DataRequestCombineTests {
 
         // When
         store {
-            session.request(Endpoint(path: .delay(interval: 1), timeout: 0.01))
+            session.request(Endpoint(path: .delay(interval: 10), timeout: 0.01))
                 .publishDecodable(type: TestResponse.self)
                 .value()
                 .sink(receiveCompletion: { completion in
@@ -701,7 +701,7 @@ struct DataStreamRequestCombineTests {
 
         // When
         store {
-            session.streamRequest(Endpoint.delay(1).modifying(\.timeout, to: 0.1))
+            session.streamRequest(Endpoint.delay(10).modifying(\.timeout, to: 0.01))
                 .publishDecodable(type: TestResponse.self)
                 .result()
                 .sink(receiveCompletion: { _ in completionReceived.complete() },
@@ -755,7 +755,7 @@ struct DataStreamRequestCombineTests {
 
         // When
         store {
-            session.streamRequest(Endpoint.delay(1).modifying(\.timeout, to: 0.1))
+            session.streamRequest(Endpoint.delay(10).modifying(\.timeout, to: 0.01))
                 .publishDecodable(type: TestResponse.self)
                 .value()
                 .sink(receiveCompletion: { completion in
@@ -1239,7 +1239,7 @@ struct DownloadRequestCombineTests {
 
         // When
         store {
-            session.download(Endpoint.delay(1).modifying(\.timeout, to: 0.1))
+            session.download(Endpoint.delay(10).modifying(\.timeout, to: 0.01))
                 .publishDecodable(type: TestResponse.self)
                 .value()
                 .sink(receiveCompletion: { completion in

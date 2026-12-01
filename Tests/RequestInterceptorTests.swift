@@ -585,7 +585,7 @@ struct InterceptorRequestTests {
         // Given
         let session = stored(Session.independent())
         let interceptor = InspectorInterceptor(RetryPolicy(retryLimit: 1, exponentialBackoffScale: 0.1))
-        let urlRequest = Endpoint.delay(1).modifying(\.timeout, to: 0.01)
+        let urlRequest = Endpoint.delay(10).modifying(\.timeout, to: 0.01)
 
         // When
         let request = session.request(urlRequest, interceptor: interceptor)

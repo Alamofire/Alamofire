@@ -40,7 +40,7 @@ struct RequestModifierTests {
         let response = Capture<AFDataResponse<Data?>?>()
 
         // When
-        session.request(.delay(1)) { $0.timeoutInterval = 0.001; modified.complete() }
+        session.request(.delay(10)) { $0.timeoutInterval = 0.01; modified.complete() }
             .response { response.value = $0; completed.complete() }
 
         await wait(for: [completed, modified])
@@ -60,7 +60,7 @@ struct RequestModifierTests {
         let response = Capture<AFDataResponse<Data?>?>()
 
         // When
-        session.request(.delay(1)) { $0.timeoutInterval = 0.001; modified.complete() }
+        session.request(.delay(10)) { $0.timeoutInterval = 0.01; modified.complete() }
             .response { response.value = $0; completed.complete() }
 
         await wait(for: [completed, modified])
@@ -77,14 +77,14 @@ struct RequestModifierTests {
     func uploadRequestsCanHaveCustomTimeoutValueSet() async {
         // Given
         let session = stored(Session.independent())
-        let endpoint = Endpoint.delay(1).modifying(\.method, to: .post)
+        let endpoint = Endpoint.delay(10).modifying(\.method, to: .post)
         let data = Data("data".utf8)
         let completed = Completion("request completed")
         let modified = Completion("request should be modified")
         let response = Capture<AFDataResponse<Data?>?>()
 
         // When
-        session.upload(data, to: endpoint) { $0.timeoutInterval = 0.001; modified.complete() }
+        session.upload(data, to: endpoint) { $0.timeoutInterval = 0.01; modified.complete() }
             .response { response.value = $0; completed.complete() }
 
         await wait(for: [completed, modified])
@@ -97,7 +97,7 @@ struct RequestModifierTests {
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadRequestsCallRequestModifiersOnRetry() async {
         // Given
-        let endpoint = Endpoint.delay(1).modifying(\.method, to: .post)
+        let endpoint = Endpoint.delay(10).modifying(\.method, to: .post)
         let data = Data("data".utf8)
         let policy = RetryPolicy(retryLimit: 1, exponentialBackoffScale: 0, retryableHTTPMethods: [.post])
         let inspector = InspectorInterceptor(policy)
@@ -107,7 +107,7 @@ struct RequestModifierTests {
         let response = Capture<AFDataResponse<Data?>?>()
 
         // When
-        session.upload(data, to: endpoint) { $0.timeoutInterval = 0.001; modified.complete() }
+        session.upload(data, to: endpoint) { $0.timeoutInterval = 0.01; modified.complete() }
             .response { response.value = $0; completed.complete() }
 
         await wait(for: [completed, modified])
@@ -124,13 +124,13 @@ struct RequestModifierTests {
     func downloadRequestsCanHaveCustomTimeoutValueSet() async {
         // Given
         let session = stored(Session.independent())
-        let url = Endpoint.delay(1).url
+        let url = Endpoint.delay(10).url
         let completed = Completion("request completed")
         let modified = Completion("request should be modified")
         let response = Capture<AFDownloadResponse<URL?>?>()
 
         // When
-        session.download(url, requestModifier: { $0.timeoutInterval = 0.001; modified.complete() })
+        session.download(url, requestModifier: { $0.timeoutInterval = 0.01; modified.complete() })
             .response { response.value = $0; completed.complete() }
 
         await wait(for: [completed, modified])
@@ -150,7 +150,7 @@ struct RequestModifierTests {
         let response = Capture<AFDownloadResponse<URL?>?>()
 
         // When
-        session.download(.delay(1), requestModifier: { $0.timeoutInterval = 0.001; modified.complete() })
+        session.download(.delay(10), requestModifier: { $0.timeoutInterval = 0.01; modified.complete() })
             .response { response.value = $0; completed.complete() }
 
         await wait(for: [completed, modified])
@@ -172,7 +172,7 @@ struct RequestModifierTests {
         let response = Capture<DataStreamRequest.Completion?>()
 
         // When
-        session.streamRequest(.delay(1)) { $0.timeoutInterval = 0.001; modified.complete() }
+        session.streamRequest(.delay(10)) { $0.timeoutInterval = 0.01; modified.complete() }
             .responseStream { stream in
                 guard case let .complete(completion) = stream.event else { return }
 
@@ -197,7 +197,7 @@ struct RequestModifierTests {
         let response = Capture<DataStreamRequest.Completion?>()
 
         // When
-        session.streamRequest(.delay(1)) { $0.timeoutInterval = 0.001; modified.complete() }
+        session.streamRequest(.delay(10)) { $0.timeoutInterval = 0.01; modified.complete() }
             .responseStream { stream in
                 guard case let .complete(completion) = stream.event else { return }
 

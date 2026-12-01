@@ -1529,7 +1529,7 @@ struct RequestInstanceInterceptorTests {
     }
 
     @Test
-    func instanceAdaptersAreCalledInAddedOrder() async {
+    func instanceAdaptersAreCalledInAddedOrder() async throws {
         // Given
         let session = stored(Session.independent())
         let firstAdapter = InspectorInterceptor(.adapter { @Sendable request, _, completion in completion(.success(request)) })
@@ -1543,13 +1543,13 @@ struct RequestInstanceInterceptorTests {
             .serializingDecodable(TestResponse.self).response
 
         #expect(response.result.isSuccess)
-        #expect(firstAdapter.adaptations.count == 1)
-        #expect(secondAdapter.adaptations.count == 1)
+        try #require(firstAdapter.adaptations.count == 1)
+        try #require(secondAdapter.adaptations.count == 1)
         #expect(firstAdapter.adaptations[0].date < secondAdapter.adaptations[0].date)
     }
 
     @Test
-    func sessionAdapterIsCalledBeforeInstanceAdapter() async {
+    func sessionAdapterIsCalledBeforeInstanceAdapter() async throws {
         // Given
         let sessionInterceptor = InspectorInterceptor(.adapter { @Sendable request, _, completion in
             var request = request
@@ -1574,8 +1574,8 @@ struct RequestInstanceInterceptorTests {
            let instanceTime = response.request?.headers["instance"].flatMap(Double.init) {
             #expect(sessionTime < instanceTime)
         }
-        #expect(sessionInterceptor.adaptations.count == 1)
-        #expect(instanceInterceptor.adaptations.count == 1)
+        try #require(sessionInterceptor.adaptations.count == 1)
+        try #require(instanceInterceptor.adaptations.count == 1)
         #expect(sessionInterceptor.adaptations[0].date < instanceInterceptor.adaptations[0].date)
     }
 
@@ -1593,7 +1593,7 @@ struct RequestInstanceInterceptorTests {
 
         // When
         let response = await session
-            .request(.endpoints(.delay(1).modifying(\.timeout, to: 0.0001), .get))
+            .request(.endpoints(.delay(10).modifying(\.timeout, to: 0.01), .get))
             .interceptor(interceptor)
             .serializingDecodable(TestResponse.self).response
 
@@ -1603,7 +1603,7 @@ struct RequestInstanceInterceptorTests {
     }
 
     @Test
-    func multipleInstanceInterceptorsAreCalledInAddedOrder() async {
+    func multipleInstanceInterceptorsAreCalledInAddedOrder() async throws {
         // Given
         let session = stored(Session.independent())
         let firstInterceptor = InspectorInterceptor(
@@ -1623,16 +1623,16 @@ struct RequestInstanceInterceptorTests {
 
         // When
         let response = await session
-            .request(.endpoints(.delay(1).modifying(\.timeout, to: 0.0001), .get))
+            .request(.endpoints(.delay(10).modifying(\.timeout, to: 0.01), .get))
             .interceptor(firstInterceptor)
             .interceptor(secondInterceptor)
             .serializingDecodable(TestResponse.self).response
 
         #expect(response.result.isSuccess)
-        #expect(firstInterceptor.adaptations.count == 2)
-        #expect(firstInterceptor.retries.count == 1)
-        #expect(secondInterceptor.adaptations.count == 2)
-        #expect(secondInterceptor.retries.count == 1)
+        try #require(firstInterceptor.adaptations.count == 2)
+        try #require(firstInterceptor.retries.count == 1)
+        try #require(secondInterceptor.adaptations.count == 2)
+        try #require(secondInterceptor.retries.count == 1)
         #expect(firstInterceptor.adaptations[0].date < secondInterceptor.adaptations[0].date)
         #expect(firstInterceptor.adaptations[1].date < secondInterceptor.adaptations[1].date)
         #expect(firstInterceptor.retries[0].date < secondInterceptor.retries[0].date)
@@ -1646,7 +1646,7 @@ struct RequestInstanceInterceptorTests {
 
         // When
         let response = await session
-            .request(.endpoints(.delay(1).modifying(\.timeout, to: 0.0001), .get))
+            .request(.endpoints(.delay(10).modifying(\.timeout, to: 0.01), .get))
             .retry(using: interceptor)
             .serializingDecodable(TestResponse.self).response
 
@@ -1655,7 +1655,7 @@ struct RequestInstanceInterceptorTests {
     }
 
     @Test
-    func multipleInstanceRetriersAreCalledInAddedOrder() async {
+    func multipleInstanceRetriersAreCalledInAddedOrder() async throws {
         // Given
         let session = stored(Session.independent())
         let firstRetrier = InspectorInterceptor(.retrier { @Sendable _, _, _, completion in completion(.doNotRetry) })
@@ -1663,19 +1663,19 @@ struct RequestInstanceInterceptorTests {
 
         // When
         let response = await session
-            .request(.endpoints(.delay(1).modifying(\.timeout, to: 0.0001), .get))
+            .request(.endpoints(.delay(10).modifying(\.timeout, to: 0.01), .get))
             .retry(using: firstRetrier)
             .retry(using: secondRetrier)
             .serializingDecodable(TestResponse.self).response
 
         #expect(response.result.isSuccess)
-        #expect(firstRetrier.retries.count == 1)
-        #expect(secondRetrier.retries.count == 1)
+        try #require(firstRetrier.retries.count == 1)
+        try #require(secondRetrier.retries.count == 1)
         #expect(firstRetrier.retries[0].date < secondRetrier.retries[0].date)
     }
 
     @Test
-    func sessionRetrierIsCalledBeforeInstanceRetrier() async {
+    func sessionRetrierIsCalledBeforeInstanceRetrier() async throws {
         // Given
         let sessionRetrier = InspectorInterceptor(.retrier { @Sendable _, _, _, completion in completion(.doNotRetry) })
         let session = stored(Session.independent(interceptor: sessionRetrier))
@@ -1683,13 +1683,13 @@ struct RequestInstanceInterceptorTests {
 
         // When
         let response = await session
-            .request(.endpoints(.delay(1).modifying(\.timeout, to: 0.0001), .get))
+            .request(.endpoints(.delay(10).modifying(\.timeout, to: 0.01), .get))
             .retry(using: instanceRetrier)
             .serializingDecodable(TestResponse.self).response
 
         #expect(response.result.isSuccess)
-        #expect(instanceRetrier.retries.count == 1)
-        #expect(sessionRetrier.retries.count == 1)
+        try #require(instanceRetrier.retries.count == 1)
+        try #require(sessionRetrier.retries.count == 1)
         #expect(sessionRetrier.retries[0].date < instanceRetrier.retries[0].date)
     }
 
