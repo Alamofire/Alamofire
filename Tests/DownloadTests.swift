@@ -158,8 +158,8 @@ struct DownloadResponseTests {
     @Test
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func cancelledDownloadRequest() async {
-        // Given
-        let session = stored(Session.independent())
+        // Given: a session that doesn't resume requests, so cancelling can't race a response.
+        let session = stored(Session.independent(startRequestsImmediately: false))
         let fileURL = randomCachesFileURL
         let destination: DownloadRequest.Destination = { _, _ in (fileURL, []) }
 
