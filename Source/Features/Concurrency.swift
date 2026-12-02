@@ -32,6 +32,10 @@ import Foundation
 extension Request {
     /// Creates a `StreamOf<Progress>` for the instance's upload progress.
     ///
+    /// - Note: URLSession coalesces upload progress, reporting it at most every 100 milliseconds and immediately once the
+    ///   body's last chunk is handed to the connection, and it can drop that final report. A fast upload, such as one to
+    ///   a local server, can complete successfully without the stream producing complete progress, or any progress.
+    ///
     /// - Parameter bufferingPolicy: `BufferingPolicy` that determines the stream's buffering behavior.`.unbounded` by default.
     ///
     /// - Returns:                   The `StreamOf<Progress>`.

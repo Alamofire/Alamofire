@@ -117,9 +117,9 @@ public final class DownloadRequest: Request, @unchecked Sendable {
     /// - Note: For more information about `resumeData`, see [Apple's documentation](https://developer.apple.com/documentation/foundation/urlsessiondownloadtask/1411634-cancel).
     public var resumeData: Data? {
         #if !canImport(FoundationNetworking) // If we not using swift-corelibs-foundation.
-        return mutableDownloadState.read(\.resumeData) ?? error?.downloadResumeData
+        mutableDownloadState.read(\.resumeData) ?? error?.downloadResumeData
         #else
-        return mutableDownloadState.read(\.resumeData)
+        mutableDownloadState.read(\.resumeData)
         #endif
     }
 
@@ -200,6 +200,18 @@ public final class DownloadRequest: Request, @unchecked Sendable {
         downloadProgress.completedUnitCount += bytesWritten
 
         downloadProgressHandler?.queue.async { self.downloadProgressHandler?.handler(self.downloadProgress) }
+    }
+
+    override func reportUnreportedProgress(of task: URLSessionTask) {
+        super.reportUnreportedProgress(of: task)
+
+        // At completion, the received count includes any resumed bytes and, like `didWriteData`, counts decoded bytes.
+        let expected = task.countOfBytesExpectedToReceive
+        let received = min(task.countOfBytesReceived, expected)
+        let reported = downloadProgress.completedUnitCount
+        guard expected > 0, received > reported else { return }
+
+        updateDownloadProgress(bytesWritten: received - reported, totalBytesExpectedToWrite: expected)
     }
 
     override func task(for request: URLRequest, using session: URLSession) -> URLSessionTask {

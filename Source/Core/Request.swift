@@ -155,6 +155,11 @@ public class Request: @unchecked Sendable {
     public var isCancelled: Bool { state == .cancelled }
     /// Returns whether `state` is `.finished`.
     public var isFinished: Bool { state == .finished }
+    /// Whether the instance is done: it finished, possibly by being cancelled, and all of its response serializers
+    /// have run. Unlike `isFinished`, this is also `true` for a cancelled request, whose state stays `.cancelled`.
+    var isComplete: Bool {
+        mutableState.read { $0.responseSerializerProcessingFinished && $0.responseSerializers.isEmpty }
+    }
 
     // MARK: Progress
 
@@ -162,6 +167,10 @@ public class Request: @unchecked Sendable {
     public typealias ProgressHandler = @Sendable (_ progress: Progress) -> Void
 
     /// `Progress` of the upload of the body of the executed `URLRequest`. Reset to `0` if the `Request` is retried.
+    ///
+    /// - Note: URLSession coalesces upload progress, reporting it at most every 100 milliseconds and immediately once the
+    ///   body's last chunk is handed to the connection, and it can drop that final report. A fast upload, such as one to
+    ///   a local server, can complete successfully without this progress reaching completion, or without it changing.
     public let uploadProgress = Progress(totalUnitCount: 0)
     /// `Progress` of the download of any response data. Reset to `0` if the `Request` is retried.
     public let downloadProgress = Progress(totalUnitCount: 0)
@@ -517,6 +526,8 @@ public class Request: @unchecked Sendable {
 
         mutableState.write { $0.error = $0.error ?? error }
 
+        if error == nil { reportUnreportedProgress(of: task) }
+
         let validators = validators.read(\.self)
         validators.forEach { $0() }
 
@@ -674,6 +685,26 @@ public class Request: @unchecked Sendable {
             mutableState.responseSerializerCompletions = []
             mutableState.isResponseSerializerEnqueued = false
         }
+    }
+
+    /// Called when `task` completes successfully. URLSession can complete a task without reporting its last progress,
+    /// sometimes without reporting any, so this reports whatever the task transferred beyond what was already reported.
+    /// Progress that was already reported in full isn't reported again.
+    ///
+    /// - Note: This can't recover upload progress URLSession never reported. URLSession coalesces upload progress,
+    ///   reporting sent bytes at most every 100 milliseconds and immediately once it hands the body's last chunk to the
+    ///   connection. That final report can be dropped, and the task's `countOfBytesSent` and
+    ///   `countOfBytesExpectedToSend` are only updated along with a report, so a fast upload, such as one to a local
+    ///   server, can complete successfully with its upload progress short of complete, or with none reported at all.
+    ///   Download progress isn't coalesced this way, and its byte counts are updated as data arrives.
+    ///
+    /// - Parameter task: The completed `URLSessionTask`.
+    func reportUnreportedProgress(of task: URLSessionTask) {
+        let expected = task.countOfBytesExpectedToSend
+        let sent = min(task.countOfBytesSent, expected)
+        guard expected > 0, sent > uploadProgress.completedUnitCount else { return }
+
+        updateUploadProgress(totalBytesSent: sent, totalBytesExpectedToSend: expected)
     }
 
     /// Called when updating the upload progress.
@@ -839,6 +870,10 @@ public class Request: @unchecked Sendable {
     /// Sets a closure to be called periodically during the lifecycle of the instance as data is sent to the server.
     ///
     /// - Note: Only the last closure provided is used.
+    ///
+    /// - Note: URLSession coalesces upload progress, reporting it at most every 100 milliseconds and immediately once the
+    ///   body's last chunk is handed to the connection, and it can drop that final report. A fast upload, such as one to
+    ///   a local server, can complete successfully without the closure being called with complete progress, or at all.
     ///
     /// - Parameters:
     ///   - queue:   The `DispatchQueue` to execute the closure on. `.main` by default.
