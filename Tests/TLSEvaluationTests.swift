@@ -44,7 +44,7 @@ private enum TestCertificates {
 
 // MARK: -
 
-@Suite(.storesInstances, .serialized)
+@Suite(.storesInstances, .serialized, .timeLimit(seconds: .trustEvaluationTimeLimit))
 struct TLSEvaluationExpiredLeafCertificateTestCase {
     /// Firewalk's server with an expired leaf certificate, issued through two intermediate CAs by a root CA nothing
     /// trusts.
@@ -76,7 +76,7 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func expiredCertificateRequestFailsWithNoServerTrustPolicy() async {
         // Given
-        let expectation = Completion("\(expiredURLString)")
+        let expectation = Completion("\(expiredURLString)", timeout: .trustEvaluation)
         let manager = stored(Session.independent(configuration: configuration))
         let error = Capture<AFError?>()
 
@@ -131,7 +131,7 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
         let manager = stored(Session.independent(configuration: configuration,
                                                  serverTrustManager: ServerTrustManager(evaluators: evaluators)))
 
-        let expectation = Completion("\(expiredURLString)")
+        let expectation = Completion("\(expiredURLString)", timeout: .trustEvaluation)
         let error = Capture<AFError?>()
 
         // When
@@ -194,7 +194,7 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
         let manager = stored(Session.independent(configuration: configuration,
                                                  serverTrustManager: ServerTrustManager(evaluators: evaluators)))
 
-        let expectation = Completion("\(expiredURLString)")
+        let expectation = Completion("\(expiredURLString)", timeout: .trustEvaluation)
         let error = Capture<AFError?>()
 
         // When
@@ -219,7 +219,7 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
 
     // watchOS doesn't perform revocation checking at all.
     #if !os(watchOS)
-    @Test(.timeLimit(seconds: .retriedRequestTimeLimit))
+    @Test
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func revokedCertificateRequestFailsWithRevokedServerTrustPolicy() async {
         // Given
@@ -274,7 +274,7 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
         let manager = stored(Session.independent(configuration: configuration,
                                                  serverTrustManager: ServerTrustManager(evaluators: evaluators)))
 
-        let expectation = Completion("\(expiredURLString)")
+        let expectation = Completion("\(expiredURLString)", timeout: .trustEvaluation)
         let error = Capture<AFError?>()
 
         // When
@@ -311,7 +311,7 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
         let manager = stored(Session.independent(configuration: configuration,
                                                  serverTrustManager: ServerTrustManager(evaluators: evaluators)))
 
-        let expectation = Completion("\(expiredURLString)")
+        let expectation = Completion("\(expiredURLString)", timeout: .trustEvaluation)
         let error = Capture<AFError?>()
 
         // When
@@ -344,7 +344,7 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
         let manager = stored(Session.independent(configuration: configuration,
                                                  serverTrustManager: ServerTrustManager(evaluators: evaluators)))
 
-        let expectation = Completion("\(expiredURLString)")
+        let expectation = Completion("\(expiredURLString)", timeout: .trustEvaluation)
         let error = Capture<(any Error)?>()
 
         // When
@@ -370,7 +370,7 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
         let manager = stored(Session.independent(configuration: configuration,
                                                  serverTrustManager: ServerTrustManager(evaluators: evaluators)))
 
-        let expectation = Completion("\(expiredURLString)")
+        let expectation = Completion("\(expiredURLString)", timeout: .trustEvaluation)
         let error = Capture<(any Error)?>()
 
         // When
@@ -396,7 +396,7 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
         let manager = stored(Session.independent(configuration: configuration,
                                                  serverTrustManager: ServerTrustManager(evaluators: evaluators)))
 
-        let expectation = Completion("\(expiredURLString)")
+        let expectation = Completion("\(expiredURLString)", timeout: .trustEvaluation)
         let error = Capture<(any Error)?>()
 
         // When
@@ -424,7 +424,7 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
         let manager = stored(Session.independent(configuration: configuration,
                                                  serverTrustManager: ServerTrustManager(evaluators: evaluators)))
 
-        let expectation = Completion("\(expiredURLString)")
+        let expectation = Completion("\(expiredURLString)", timeout: .trustEvaluation)
         let error = Capture<AFError?>()
 
         // When
@@ -457,7 +457,7 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
         let manager = stored(Session.independent(configuration: configuration,
                                                  serverTrustManager: ServerTrustManager(evaluators: evaluators)))
 
-        let expectation = Completion("\(expiredURLString)")
+        let expectation = Completion("\(expiredURLString)", timeout: .trustEvaluation)
         let error = Capture<(any Error)?>()
 
         // When
@@ -483,7 +483,7 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
         let manager = stored(Session.independent(configuration: configuration,
                                                  serverTrustManager: ServerTrustManager(evaluators: evaluators)))
 
-        let expectation = Completion("\(expiredURLString)")
+        let expectation = Completion("\(expiredURLString)", timeout: .trustEvaluation)
         let error = Capture<(any Error)?>()
 
         // When
@@ -509,7 +509,7 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
         let manager = stored(Session.independent(configuration: configuration,
                                                  serverTrustManager: ServerTrustManager(evaluators: evaluators)))
 
-        let expectation = Completion("\(expiredURLString)")
+        let expectation = Completion("\(expiredURLString)", timeout: .trustEvaluation)
         let error = Capture<(any Error)?>()
 
         // When
@@ -535,7 +535,7 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
         let manager = stored(Session.independent(configuration: configuration,
                                                  serverTrustManager: ServerTrustManager(evaluators: evaluators)))
 
-        let expectation = Completion("\(expiredURLString)")
+        let expectation = Completion("\(expiredURLString)", timeout: .trustEvaluation)
         let error = Capture<(any Error)?>()
 
         // When
@@ -638,7 +638,10 @@ struct DroppedConnectionRetrierTests {
 extension TimeInterval {
     /// Long enough for a request that times out every time it's tried, plus the delays between retries.
     fileprivate static let retriedRequest: TimeInterval = 75
-    fileprivate static let retriedRequestTimeLimit: TimeInterval = 90
+    /// Long enough to outlast a simulator's trustd updating its revocation database from valid.apple.com, which pauses
+    /// every trust evaluation, and so every TLS handshake, for over a minute.
+    fileprivate static let trustEvaluation: TimeInterval = 100
+    fileprivate static let trustEvaluationTimeLimit: TimeInterval = 120
 }
 
 #endif
