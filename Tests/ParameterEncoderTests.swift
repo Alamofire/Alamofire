@@ -205,6 +205,19 @@ struct URLEncodedFormParameterEncoderTests {
         let components = URLComponents(url: newRequest.url!, resolvingAgainstBaseURL: false)
         #expect(components?.percentEncodedQuery == nil)
     }
+
+    func testThatExistingQueryIsUnchangedWhenEncodableResultsInAnEmptyString() throws {
+        // Given
+        let encoder = URLEncodedFormParameterEncoder(destination: .queryString)
+        let request = Endpoint(queryItems: [.init(name: "existing", value: "value")]).urlRequest
+
+        // When
+        let newRequest = try encoder.encode([String: String](), into: request)
+
+        // Then
+        let components = URLComponents(url: newRequest.url!, resolvingAgainstBaseURL: false)
+        XCTAssertEqual(components?.percentEncodedQuery, "existing=value")
+    }
 }
 
 @Suite
