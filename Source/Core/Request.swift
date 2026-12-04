@@ -151,6 +151,11 @@ public class Request: @unchecked Sendable {
         var activeTask: URLSessionTask? {
             isRetryPending ? nil : tasks.last
         }
+
+        /// Whether the instance has finished and run all of its response serializers.
+        var isComplete: Bool {
+            responseSerializerProcessingFinished && responseSerializers.isEmpty
+        }
     }
 
     /// Protected `MutableState` value that provides thread-safe access to state values.
@@ -171,7 +176,7 @@ public class Request: @unchecked Sendable {
     /// Whether the instance is done: it finished, possibly by being cancelled, and all of its response serializers
     /// have run. Unlike `isFinished`, this is also `true` for a cancelled request, whose state stays `.cancelled`.
     var isComplete: Bool {
-        mutableState.read { $0.responseSerializerProcessingFinished && $0.responseSerializers.isEmpty }
+        mutableState.read(\.isComplete)
     }
 
     // MARK: Progress
@@ -1175,7 +1180,7 @@ public class Request: @unchecked Sendable {
     /// - Parameter closure: Closure to be called when the request finishes.
     func onFinish(perform finishHandler: @escaping () -> Void) {
         let shouldImmediatelyExecute = mutableState.write { mutableState in
-            if mutableState.state == .finished || mutableState.state == .cancelled {
+            if mutableState.isComplete {
                 return true
             } else {
                 mutableState.finishHandlers.append(finishHandler)
