@@ -219,19 +219,30 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
 
     /// The outcome of a message send, mapped to the caller's `Result` by `PendingMessage.complete`.
     enum MessageOutcome {
-        case sent
+        case sent(URLSessionWebSocketTask.Message)
         case failed(any Error)
         case lost
     }
 
-    /// A message that has been accepted and encoded, either waiting for the socket to connect or inflight.
+    /// A message that has been accepted, either being encoded, waiting for the socket to connect, or inflight.
     struct PendingMessage {
+        enum State {
+            /// The value is being encoded on `serializationQueue`.
+            case encoding
+            /// The value has been encoded and is waiting to be handed to the `URLSessionWebSocketTask`.
+            case encoded(URLSessionWebSocketTask.Message)
+            /// The message has been handed to the `URLSessionWebSocketTask`. If encoding fails this state is never reached.
+            case sent
+        }
+
         let id: UUID
-        let message: URLSessionWebSocketTask.Message
+        var state: State
         /// Calls the caller's completion handler and event monitor, then leaves `sendGroup`. Must only be called once.
         let complete: @Sendable (_ outcome: MessageOutcome) -> Void
-        /// Whether the message has been handed to the `URLSessionWebSocketTask`.
-        var isSent = false
+
+        var isSent: Bool {
+            if case .sent = state { true } else { false }
+        }
     }
 
     struct SocketMutableState {
@@ -304,14 +315,6 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
     }
 
     override func didCreateTask(_ task: URLSessionTask) {
-        // Can only close previous socket by canceling, which would close that connection.
-        // Do we only allow new tasks if the previous one is cancelled or finished?
-        // didCreateTask means we already resumed it if we're in that state
-        // Technically, at that point, we have two sockets open.
-        // However, we should only trigger a new task on retry, which means the previous one has to have failed in some way.
-        // So no need to handle old socket?
-        // let previousSocket = socket
-
         // A new task hasn't connected yet, so pending messages and pings must wait for its `didConnect`.
         socketMutableState.write { $0.isConnected = false }
 
@@ -408,16 +411,13 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         return self
     }
 
-    /// Maximum length of a close reason, as a close frame's payload is limited to 125 bytes, including the 2 byte code.
-    static let maximumCloseReasonLength = 123
-
-    /// Encodes `reason` as UTF-8, truncated to the last complete `Character` within `maximumCloseReasonLength` bytes.
+    /// Encodes `reason` as UTF-8, truncated to the last complete `Character` within `.maximumCloseReasonLength` bytes.
     /// Returns `nil` for an empty reason.
     static func closeReasonData(_ reason: String) -> Data? {
         var data = Data()
         for character in reason {
             let characterData = Data(character.utf8)
-            guard data.count + characterData.count <= maximumCloseReasonLength else { break }
+            guard data.count + characterData.count <= .maximumCloseReasonLength else { break }
 
             data.append(characterData)
         }
@@ -508,10 +508,7 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
 
             // Send messages while holding the lock so they're handed to the socket in order, before any new sends.
             if let socket = mutableState.socket {
-                for index in socketMutableState.messages.indices where !socketMutableState.messages[index].isSent {
-                    socketMutableState.messages[index].isSent = true
-                    performSend(socketMutableState.messages[index], on: socket)
-                }
+                sendEncodedMessages(&socketMutableState, on: socket)
             }
 
             return (mutableState.eventMonitor, mutableState.socket, socketMutableState.markUnsentPingsSent())
@@ -778,7 +775,8 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         guard let ping = socketMutableState.write({ $0.pings.removeValue(forKey: id) }) else { return }
 
         ping.timer?.cancel()
-        ping.queue.async { ping.handler(result) }
+        let handler = ping.handler
+        ping.queue.async { handler(result) }
     }
 
     /// Starts a timer completing the ping for `id` with `.timedOut` after `timeout`. Must be called while holding both
@@ -866,7 +864,8 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
 
         for ping in pings {
             ping.timer?.cancel()
-            ping.queue.async { ping.handler(.lost) }
+            let handler = ping.handler
+            ping.queue.async { handler(.lost) }
         }
     }
 
@@ -890,6 +889,14 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
 
             return state
         }
+    }
+
+    /// Error produced when `EncodableWebSocketMessageEncoder` fails to encode a value.
+    public enum EncodingError: Error {
+        /// The `DataEncoder` failed to encode the value.
+        case encoding(any Error)
+        /// The encoded value couldn't be sent as a `.string` message as it isn't valid UTF-8.
+        case invalidUTF8(Data)
     }
 
     public func send(_ data: Data) async throws(SendError<Never>) {
@@ -925,47 +932,88 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
     }
 
     public func send(_ message: URLSessionWebSocketTask.Message) async -> Result<Void, SendError<Never>> {
-        await send(message, using: PassthroughWebSocketMessageEncoder())
+        await _send { id, queue, completionHandler in
+            send(id: id, message, queue: queue, completionHandler: completionHandler)
+        }
     }
 
     public func send(_ message: URLSessionWebSocketTask.Message,
                      queue: DispatchQueue = .main,
                      completionHandler: @escaping @Sendable (_ result: Result<Void, SendError<Never>>) -> Void) {
-        send(message, using: PassthroughWebSocketMessageEncoder(), queue: queue, completionHandler: completionHandler)
+        send(id: UUID(), message, queue: queue, completionHandler: completionHandler)
     }
 
-    public func send<Value: Encodable>(_ value: Value, using encoder: any DataEncoder = JSONEncoder()) async throws(SendError<any Error>) {
+    public func send<Value: Encodable & Sendable>(_ value: Value,
+                                                  using encoder: some DataEncoder = JSONEncoder()) async throws(SendError<EncodingError>) {
         try await send(value, using: encoder).get()
     }
 
-    public func send<Value: Encodable>(_ value: Value, using encoder: any DataEncoder = JSONEncoder()) async -> Result<Void, SendError<any Error>> {
+    public func send<Value: Encodable & Sendable>(_ value: Value,
+                                                  using encoder: some DataEncoder = JSONEncoder()) async -> Result<Void, SendError<EncodingError>> {
         await send(value, using: EncodableWebSocketMessageEncoder(encoder: encoder))
     }
 
-    public func send<Value: Encodable>(_ value: Value,
-                                       using encoder: any DataEncoder = JSONEncoder(),
-                                       queue: DispatchQueue = .main,
-                                       completionHandler: @escaping @Sendable (_ result: Result<Void, SendError<any Error>>) -> Void) {
+    public func send<Value: Encodable & Sendable>(_ value: Value,
+                                                  using encoder: some DataEncoder = JSONEncoder(),
+                                                  queue: DispatchQueue = .main,
+                                                  completionHandler: @escaping @Sendable (_ result: Result<Void, SendError<EncodingError>>) -> Void) {
         send(value, using: EncodableWebSocketMessageEncoder(encoder: encoder), queue: queue, completionHandler: completionHandler)
     }
 
-    func send<Value, MessageEncoder>(_ value: Value,
-                                     using encoder: MessageEncoder) async throws(SendError<MessageEncoder.Failure>)
-    where MessageEncoder: WebSocketMessageEncoder, MessageEncoder.Input == Value {
+    public func send<Value, MessageEncoder>(_ value: Value,
+                                            using encoder: MessageEncoder) async throws(SendError<MessageEncoder.Failure>)
+        where MessageEncoder: WebSocketMessageEncoder, MessageEncoder.Input == Value {
         try await send(value, using: encoder).get()
     }
 
-    /// Sends `value`, encoded using `encoder`, returning the result.
+    /// Sends `value`, encoded using `encoder` on the instance's `serializationQueue`, returning the result.
     ///
     /// - Note: Cancelling the calling `Task` before the message has been handed to the socket prevents it from being sent
     ///         and returns `.lost`. Once handed to the socket, the send completes normally.
-    func send<Value, MessageEncoder>(_ value: Value,
-                                     using encoder: MessageEncoder) async -> Result<Void, SendError<MessageEncoder.Failure>>
+    public func send<Value, MessageEncoder>(_ value: Value,
+                                            using encoder: MessageEncoder) async -> Result<Void, SendError<MessageEncoder.Failure>>
         where MessageEncoder: WebSocketMessageEncoder, MessageEncoder.Input == Value {
+        await _send { id, queue, completionHandler in
+            send(id: id, value, using: encoder, queue: queue, completionHandler: completionHandler)
+        }
+    }
+
+    /// Sends `value`, encoded using `encoder` on the instance's `serializationQueue`, calling `completionHandler` with
+    /// the result.
+    ///
+    /// - If the instance isn't `.resumed`, or is finishing or finished, the message isn't encoded or sent, and `.state`
+    ///   is returned. An instance which will be automatically resumed because a stream handler has been added is treated
+    ///   as `.resumed`.
+    /// - If the instance is `.resumed` but the socket hasn't connected yet, the message is held until the socket
+    ///   connects. Messages are always handed to the socket in the order they were accepted, after earlier messages have
+    ///   been encoded. If the instance is cancelled, closed, or finishes before the message is handed to the socket,
+    ///   `.lost` is returned. Once handed to the socket, the send completes with the socket's result, even if the
+    ///   instance is closed.
+    ///
+    /// - Parameters:
+    ///   - value:             Value to send.
+    ///   - encoder:           `WebSocketMessageEncoder` used to encode `value`.
+    ///   - queue:             `DispatchQueue` on which to call `completionHandler`. `.main` by default.
+    ///   - completionHandler: Closure called with the result of the send.
+    public func send<Value, MessageEncoder>(_ value: Value,
+                                            using encoder: MessageEncoder,
+                                            queue: DispatchQueue = .main,
+                                            completionHandler: @escaping @Sendable (_ result: Result<Void, SendError<MessageEncoder.Failure>>) -> Void)
+        where MessageEncoder: WebSocketMessageEncoder, MessageEncoder.Input == Value {
+        send(id: UUID(), value, using: encoder, queue: queue, completionHandler: completionHandler)
+    }
+
+    /// Starts a send using `send`, returning its result. Cancelling the calling `Task` loses the message if it hasn't
+    /// been handed to the socket yet.
+    private func _send<Failure: Error>(
+        _ send: (_ id: UUID,
+                 _ queue: DispatchQueue,
+                 _ completionHandler: @escaping @Sendable (_ result: Result<Void, SendError<Failure>>) -> Void) -> Void
+    ) async -> Result<Void, SendError<Failure>> {
         let messageID = UUID()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                send(id: messageID, value, using: encoder, queue: .streamCompletionQueue(forRequestID: self.id)) { result in
+                send(messageID, .streamCompletionQueue(forRequestID: id)) { result in
                     continuation.resume(returning: result)
                 }
 
@@ -979,27 +1027,14 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         }
     }
 
-    /// Sends `value`, encoded using `encoder`, calling `completionHandler` with the result.
-    ///
-    /// - If the instance isn't `.resumed`, or is finishing or finished, the message isn't sent and `.state` is returned
-    ///   immediately. An instance which will be automatically resumed because a stream handler has been added is
-    ///   treated as `.resumed`.
-    /// - If the instance is `.resumed` but the socket hasn't connected yet, the message is held until the socket
-    ///   connects, at which point messages are sent in the order they were accepted. If the instance is cancelled,
-    ///   closed, or finishes before the message is handed to the socket, `.lost` is returned. Once handed to the
-    ///   socket, the send completes with the socket's result, even if the instance is closed.
-    ///
-    /// - Parameters:
-    ///   - value:             Value to send.
-    ///   - encoder:           `WebSocketMessageEncoder` used to encode `value`.
-    ///   - queue:             `DispatchQueue` on which to call `completionHandler`. `.main` by default.
-    ///   - completionHandler: Closure called with the result of the send.
-    public func send<Value, MessageEncoder>(_ value: Value,
-                                            using encoder: MessageEncoder,
-                                            queue: DispatchQueue = .main,
-                                            completionHandler: @escaping @Sendable (_ result: Result<Void, SendError<MessageEncoder.Failure>>) -> Void)
-    where MessageEncoder: WebSocketMessageEncoder, MessageEncoder.Input == Value {
-        send(id: UUID(), value, using: encoder, queue: queue, completionHandler: completionHandler)
+    private func send(id: UUID,
+                      _ message: URLSessionWebSocketTask.Message,
+                      queue: DispatchQueue,
+                      completionHandler: @escaping @Sendable (_ result: Result<Void, SendError<Never>>) -> Void) {
+        let pendingMessage = makePendingMessage(id: id, value: message, state: .encoded(message), queue: queue, completionHandler: completionHandler)
+        if let rejectedState = accept(pendingMessage) {
+            reject(rejectedState, value: message, queue: queue, completionHandler: completionHandler)
+        }
     }
 
     private func send<Value, MessageEncoder>(id: UUID,
@@ -1007,46 +1042,51 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
                                              using encoder: MessageEncoder,
                                              queue: DispatchQueue,
                                              completionHandler: @escaping @Sendable (_ result: Result<Void, SendError<MessageEncoder.Failure>>) -> Void)
-    where MessageEncoder: WebSocketMessageEncoder, MessageEncoder.Input == Value {
-        @Sendable
-        func fail(_ error: SendError<MessageEncoder.Failure>) {
-            queue.async { completionHandler(.failure(error)) }
-            eventMonitor?.request(self, didFailToSendMessage: value, dueToError: error)
-        }
-
-        let message: URLSessionWebSocketTask.Message
-        do throws(MessageEncoder.Failure) {
-            message = try encoder.encode(value)
-        } catch {
-            fail(.encoder(error))
+        where MessageEncoder: WebSocketMessageEncoder, MessageEncoder.Input == Value {
+        let pendingMessage = makePendingMessage(id: id, value: value, state: .encoding, queue: queue, completionHandler: completionHandler)
+        if let rejectedState = accept(pendingMessage) {
+            reject(rejectedState, value: value, queue: queue, completionHandler: completionHandler)
             return
         }
 
-        let pendingMessage = PendingMessage(id: id, message: message) { [self] outcome in
-            let result: Result<Void, SendError<MessageEncoder.Failure>>
-            switch outcome {
-            case .sent:
-                result = .success(())
-                eventMonitor?.request(self, didSendMessage: message)
-            case let .failed(error):
-                result = .failure(.socket(error))
-            case .lost:
-                result = .failure(.lost)
-            }
+        serializationQueue.async { [self] in
+            // Skip encoding a message which was lost while waiting to be encoded.
+            guard socketMutableState.read({ $0.messages.contains { $0.id == id } }) else { return }
 
-            if case let .failure(error) = result {
-                eventMonitor?.request(self, didFailToSendMessage: value, dueToError: error)
-            }
+            do throws(MessageEncoder.Failure) {
+                try didEncodeMessage(id, encoder.encode(value))
+            } catch {
+                // A message lost during encoding has already been completed.
+                guard removeUnsentMessage(id) != nil else { return }
 
-            // Leave in the same work item as the handler, after it has run, so it's always called before the final
-            // `.completed` event, even on concurrent queues.
-            queue.async {
-                completionHandler(result)
-                self.sendGroup.leave()
+                completeSend(.failure(.encoder(error)), value: value, queue: queue, completionHandler: completionHandler)
             }
         }
+    }
 
-        let rejectedState: Request.State? = withBothStates { mutableState, socketMutableState in
+    private func makePendingMessage<Value: Sendable, Failure: Error>(
+        id: UUID,
+        value: Value,
+        state: PendingMessage.State,
+        queue: DispatchQueue,
+        completionHandler: @escaping @Sendable (_ result: Result<Void, SendError<Failure>>) -> Void
+    ) -> PendingMessage {
+        PendingMessage(id: id, state: state) { [self] outcome in
+            switch outcome {
+            case let .sent(message):
+                eventMonitor?.request(self, didSendMessage: message)
+                completeSend(.success(()), value: value, queue: queue, completionHandler: completionHandler)
+            case let .failed(error):
+                completeSend(.failure(.socket(error)), value: value, queue: queue, completionHandler: completionHandler)
+            case .lost:
+                completeSend(.failure(.lost), value: value, queue: queue, completionHandler: completionHandler)
+            }
+        }
+    }
+
+    /// Adds `pendingMessage` to the messages to send, returning the state which prevented it from being added, if any.
+    private func accept(_ pendingMessage: PendingMessage) -> Request.State? {
+        withBothStates { mutableState, socketMutableState in
             guard acceptsPendingWork(mutableState) else {
                 return mutableState.state.is(.resumed) ? .finished : mutableState.state
             }
@@ -1054,51 +1094,120 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
             sendGroup.enter()
             socketMutableState.messages.append(pendingMessage)
 
-            // Send while holding the lock so messages are handed to the socket in the order they're accepted.
             if socketMutableState.isConnected, let socket = mutableState.socket {
-                socketMutableState.messages[socketMutableState.messages.count - 1].isSent = true
-                performSend(pendingMessage, on: socket)
+                sendEncodedMessages(&socketMutableState, on: socket)
             }
 
             return nil
         }
+    }
 
-        if let rejectedState {
-            fail(.state(rejectedState))
+    private func reject<Value: Sendable, Failure: Error>(_ state: Request.State,
+                                                         value: Value,
+                                                         queue: DispatchQueue,
+                                                         completionHandler: @escaping @Sendable (_ result: Result<Void, SendError<Failure>>) -> Void) {
+        let error = SendError<Failure>.state(state)
+        eventMonitor?.request(self, didFailToSendMessage: value, dueToError: error)
+        queue.async { completionHandler(.failure(error)) }
+    }
+
+    /// Reports a failed send of an accepted message to the event monitor, then calls `completionHandler` on `queue`.
+    private func completeSend<Value: Sendable, Failure: Error>(_ result: Result<Void, SendError<Failure>>,
+                                                               value: Value,
+                                                               queue: DispatchQueue,
+                                                               completionHandler: @escaping @Sendable (_ result: Result<Void, SendError<Failure>>) -> Void) {
+        if case let .failure(error) = result {
+            eventMonitor?.request(self, didFailToSendMessage: value, dueToError: error)
+        }
+
+        // Leave in the same work item as the handler, after it has run, so it's always called before the final
+        // `.completed` event, even on concurrent queues.
+        queue.async {
+            completionHandler(result)
+            self.sendGroup.leave()
         }
     }
 
-    /// Hands `pendingMessage` to `socket`. Safe to call while holding the locks, as `socket` calls back asynchronously.
-    private func performSend(_ pendingMessage: PendingMessage, on socket: URLSessionWebSocketTask) {
-        let id = pendingMessage.id
+    private func didEncodeMessage(_ id: UUID, _ message: URLSessionWebSocketTask.Message) {
+        withBothStates { mutableState, socketMutableState in
+            // The message was lost while being encoded.
+            guard let index = socketMutableState.messages.firstIndex(where: { $0.id == id }) else { return }
+
+            socketMutableState.messages[index].state = .encoded(message)
+
+            guard socketMutableState.isConnected, let socket = mutableState.socket else { return }
+
+            sendEncodedMessages(&socketMutableState, on: socket)
+        }
+    }
+
+    /// Hands unsent messages to `socket` in the order they were accepted, stopping at the first message still being
+    /// encoded. Must be called while holding both locks, so messages are handed to the socket in order.
+    private func sendEncodedMessages(_ socketMutableState: inout SocketMutableState, on socket: URLSessionWebSocketTask) {
+        for index in socketMutableState.messages.indices {
+            switch socketMutableState.messages[index].state {
+            case .sent:
+                continue
+            case .encoding:
+                return
+            case let .encoded(message):
+                socketMutableState.messages[index].state = .sent
+                performSend(socketMutableState.messages[index].id, message, on: socket)
+            }
+        }
+    }
+
+    /// Hands `message` to `socket`. Safe to call while holding the locks, as `socket` calls back asynchronously.
+    private func performSend(_ id: UUID, _ message: URLSessionWebSocketTask.Message, on socket: URLSessionWebSocketTask) {
         // Strongly capture self so the handler is always called, even if the request is otherwise released.
-        socket.send(pendingMessage.message) { error in
-            self.completeMessage(id, with: error.map { .failed($0) } ?? .sent)
+        socket.send(message) { error in
+            self.completeMessage(id, with: error.map { .failed($0) } ?? .sent(message))
+        }
+    }
+
+    /// Removes and returns the message for `id`, if it hasn't already been completed.
+    private func removeMessage(_ id: UUID) -> PendingMessage? {
+        socketMutableState.write { socketMutableState in
+            socketMutableState.messages.firstIndex { $0.id == id }.map { socketMutableState.messages.remove(at: $0) }
         }
     }
 
     /// Removes the message for `id` and completes it with `outcome`. Does nothing if the message was already completed.
     private func completeMessage(_ id: UUID, with outcome: MessageOutcome) {
-        let pendingMessage = socketMutableState.write { socketMutableState in
-            socketMutableState.messages.firstIndex { $0.id == id }.map { socketMutableState.messages.remove(at: $0) }
-        }
-
-        pendingMessage?.complete(outcome)
+        removeMessage(id)?.complete(outcome)
     }
 
     /// Removes the message for `id` and completes it with `.lost`, only if it hasn't been handed to the socket yet.
     private func cancelUnsentMessage(_ id: UUID) {
-        let pendingMessage = socketMutableState.write { socketMutableState -> PendingMessage? in
+        removeUnsentMessage(id)?.complete(.lost)
+    }
+
+    /// Removes and returns the message for `id`, only if it hasn't been handed to the socket yet, then sends any encoded
+    /// messages which were waiting behind it.
+    private func removeUnsentMessage(_ id: UUID) -> PendingMessage? {
+        withBothStates { mutableState, socketMutableState in
             guard let index = socketMutableState.messages.firstIndex(where: { $0.id == id }),
                   !socketMutableState.messages[index].isSent else { return nil }
 
-            return socketMutableState.messages.remove(at: index)
-        }
+            let pendingMessage = socketMutableState.messages.remove(at: index)
 
-        pendingMessage?.complete(.lost)
+            if socketMutableState.isConnected, let socket = mutableState.socket {
+                sendEncodedMessages(&socketMutableState, on: socket)
+            }
+
+            return pendingMessage
+        }
     }
 
     // MARK: - Receiving
+
+    /// Error produced when `DecodableWebSocketMessageDecoder` fails to decode a message.
+    public enum DecodingError: Error {
+        /// The `DataDecoder` failed to decode the message.
+        case decoding(any Error)
+        /// The message was of an unknown type.
+        case unknownMessage(description: String)
+    }
 
     @discardableResult
     public func streamSerializer<Serializer>(
@@ -1136,17 +1245,17 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
     @discardableResult
     public func streamDecodableEvents<Value>(
         _ type: Value.Type = Value.self,
-        using decoder: any DataDecoder = JSONDecoder(),
+        using decoder: some DataDecoder = JSONDecoder(),
         on queue: DispatchQueue = .main,
-        handler: @escaping @Sendable (_ event: Event<Value, DecodableWebSocketMessageDecoder<Value>.Error>) -> Void
-    ) -> Self where Value: Decodable {
-        streamSerializer(DecodableWebSocketMessageDecoder<Value>(decoder: decoder), on: queue, handler: handler)
+        handler: @escaping @Sendable (_ event: Event<Value, DecodingError>) -> Void
+    ) -> Self where Value: Decodable & Sendable {
+        streamSerializer(DecodableWebSocketMessageDecoder<Value, _>(decoder: decoder), on: queue, handler: handler)
     }
 
     @discardableResult
     public func streamDecodable<Value>(
         _ type: Value.Type = Value.self,
-        using decoder: any DataDecoder = JSONDecoder(),
+        using decoder: some DataDecoder = JSONDecoder(),
         on queue: DispatchQueue = .main,
         handler: @escaping @Sendable (_ value: Value) -> Void
     ) -> Self where Value: Decodable & Sendable {
@@ -1270,9 +1379,9 @@ extension WebSocketRequest {
     public func streamingDecodableEvents<Value: Decodable & Sendable>(
         _ type: Value.Type = Value.self,
         automaticallyCancelling shouldAutomaticallyCancel: Bool = true,
-        using decoder: any DataDecoder = JSONDecoder(),
-        bufferingPolicy: EventStreamOf<Value, DecodableWebSocketMessageDecoder<Value>.Error>.BufferingPolicy = .unbounded
-    ) -> EventStreamOf<Value, DecodableWebSocketMessageDecoder<Value>.Error> {
+        using decoder: some DataDecoder = JSONDecoder(),
+        bufferingPolicy: EventStreamOf<Value, DecodingError>.BufferingPolicy = .unbounded
+    ) -> EventStreamOf<Value, DecodingError> {
         createStream(automaticallyCancelling: shouldAutomaticallyCancel,
                      bufferingPolicy: bufferingPolicy,
                      transform: \.self) { [self] onEvent in
@@ -1286,7 +1395,7 @@ extension WebSocketRequest {
     public func streamingDecodable<Value: Decodable & Sendable>(
         _ type: Value.Type = Value.self,
         automaticallyCancelling shouldAutomaticallyCancel: Bool = true,
-        using decoder: any DataDecoder = JSONDecoder(),
+        using decoder: some DataDecoder = JSONDecoder(),
         bufferingPolicy: StreamOf<Value>.BufferingPolicy = .unbounded
     ) -> StreamOf<Value> {
         createStream(automaticallyCancelling: shouldAutomaticallyCancel,
@@ -1299,7 +1408,7 @@ extension WebSocketRequest {
         }
     }
 
-    private func createStream<Success, Value, Failure: Error>(
+    private func createStream<Success, Value: Sendable, Failure: Error>(
         automaticallyCancelling shouldAutomaticallyCancel: Bool,
         bufferingPolicy: StreamOf<Value>.BufferingPolicy,
         transform: @escaping @Sendable (_ event: WebSocketRequest.Event<Success, Failure>) -> Value?,
@@ -1342,10 +1451,13 @@ extension WebSocketMessageDecoder {
     public static func json<Value>(
         decoding _: Value.Type = Value.self,
         using decoder: JSONDecoder = JSONDecoder()
-    ) -> DecodableWebSocketMessageDecoder<Value> where Self == DecodableWebSocketMessageDecoder<Value> {
+    ) -> JSONWebSocketMessageDecoder<Value> where Self == JSONWebSocketMessageDecoder<Value> {
         Self(decoder: decoder)
     }
+}
 
+@available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
+extension WebSocketMessageDecoder where Self == PassthroughWebSocketMessageDecoder {
     public static var passthrough: PassthroughWebSocketMessageDecoder {
         PassthroughWebSocketMessageDecoder()
     }
@@ -1355,21 +1467,21 @@ extension WebSocketMessageDecoder {
 public struct PassthroughWebSocketMessageDecoder: WebSocketMessageDecoder {
     public typealias Failure = Never
 
+    public init() {}
+
     public func decode(_ message: URLSessionWebSocketTask.Message) -> URLSessionWebSocketTask.Message {
         message
     }
 }
 
+/// `WebSocketMessageDecoder` which decodes `Decodable` values from messages using a `DataDecoder`.
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
-public struct DecodableWebSocketMessageDecoder<Value: Decodable & Sendable>: WebSocketMessageDecoder {
-    public enum Error: Swift.Error {
-        case decoding(any Swift.Error)
-        case unknownMessage(description: String)
-    }
+public struct DecodableWebSocketMessageDecoder<Value: Decodable & Sendable, Decoder: DataDecoder>: WebSocketMessageDecoder {
+    public typealias Error = WebSocketRequest.DecodingError
 
-    public let decoder: any DataDecoder
+    public let decoder: Decoder
 
-    public init(decoder: any DataDecoder) {
+    public init(decoder: Decoder) {
         self.decoder = decoder
     }
 
@@ -1381,19 +1493,23 @@ public struct DecodableWebSocketMessageDecoder<Value: Decodable & Sendable>: Web
         case let .string(string):
             data = Data(string.utf8)
         @unknown default:
-            throw Error.unknownMessage(description: String(describing: message))
+            throw .unknownMessage(description: String(describing: message))
         }
 
         do {
             return try decoder.decode(Value.self, from: data)
         } catch {
-            throw Error.decoding(error)
+            throw .decoding(error)
         }
     }
 }
 
+/// `DecodableWebSocketMessageDecoder` which decodes messages using a `JSONDecoder`.
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
-public protocol WebSocketMessageEncoder: Sendable {
+public typealias JSONWebSocketMessageDecoder<Value: Decodable & Sendable> = DecodableWebSocketMessageDecoder<Value, JSONDecoder>
+
+@available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
+public protocol WebSocketMessageEncoder<Input, Failure>: Sendable {
     associatedtype Input: Sendable
     associatedtype Failure: Error
 
@@ -1401,20 +1517,88 @@ public protocol WebSocketMessageEncoder: Sendable {
 }
 
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
-public struct EncodableWebSocketMessageEncoder: WebSocketMessageEncoder {
-    public let encoder: any DataEncoder
+extension WebSocketMessageEncoder {
+    public static func json<Value>(
+        encoding _: Value.Type = Value.self,
+        using encoder: JSONEncoder = JSONEncoder(),
+        messageType: WebSocketMessageType = .data
+    ) -> JSONWebSocketMessageEncoder<Value> where Self == JSONWebSocketMessageEncoder<Value> {
+        Self(encoder: encoder, messageType: messageType)
+    }
+}
 
-    public init(encoder: any DataEncoder) {
+@available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
+extension WebSocketMessageEncoder where Self == PassthroughWebSocketMessageEncoder {
+    public static var passthrough: PassthroughWebSocketMessageEncoder {
+        PassthroughWebSocketMessageEncoder()
+    }
+}
+
+/// Type of `URLSessionWebSocketTask.Message` to send encoded values as.
+public enum WebSocketMessageType: Sendable {
+    /// Send encoded values as `.data` messages, which are sent as binary frames.
+    case data
+    /// Send encoded values as `.string` messages, which are sent as text frames. Encoded values must be valid UTF-8.
+    case string
+}
+
+/// `WebSocketMessageEncoder` which encodes `Encodable` values into messages using a `DataEncoder`.
+@available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
+public struct EncodableWebSocketMessageEncoder<Value: Encodable & Sendable, Encoder: DataEncoder>: WebSocketMessageEncoder {
+    public typealias Error = WebSocketRequest.EncodingError
+    public typealias MessageType = WebSocketMessageType
+
+    public let encoder: Encoder
+    public let messageType: MessageType
+
+    /// Creates an instance.
+    ///
+    /// - Parameters:
+    ///   - encoder:     `DataEncoder` used to encode values.
+    ///   - messageType: `MessageType` to send encoded values as. `.data` by default.
+    public init(encoder: Encoder, messageType: MessageType = .data) {
         self.encoder = encoder
+        self.messageType = messageType
     }
 
-    public func encode(_ input: any Encodable & Sendable) throws -> URLSessionWebSocketTask.Message {
-        try .data(encoder.encode(input))
+    public func encode(_ input: Value) throws(Error) -> URLSessionWebSocketTask.Message {
+        let data: Data
+        do {
+            data = try encoder.encode(input)
+        } catch {
+            throw .encoding(error)
+        }
+
+        switch messageType {
+        case .data:
+            return .data(data)
+        case .string:
+            guard let string = String(validUTF8: data) else { throw .invalidUTF8(data) }
+
+            return .string(string)
+        }
+    }
+}
+
+/// `EncodableWebSocketMessageEncoder` which encodes values using a `JSONEncoder`.
+@available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
+public typealias JSONWebSocketMessageEncoder<Value: Encodable & Sendable> = EncodableWebSocketMessageEncoder<Value, JSONEncoder>
+
+extension String {
+    /// Creates a `String` from `data` if it's valid UTF-8, without repairing invalid sequences.
+    fileprivate init?(validUTF8 data: Data) {
+        if #available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *) {
+            self.init(validating: data, as: UTF8.self)
+        } else {
+            self.init(data: data, encoding: .utf8)
+        }
     }
 }
 
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
 public struct PassthroughWebSocketMessageEncoder: WebSocketMessageEncoder {
+    public init() {}
+
     public func encode(_ input: URLSessionWebSocketTask.Message) -> URLSessionWebSocketTask.Message {
         input
     }
@@ -1502,7 +1686,7 @@ extension WebSocketRequest.Event.Kind: Equatable where Success: Equatable, Failu
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
 extension Duration {
     var timeInterval: TimeInterval {
-        TimeInterval(components.seconds) + (TimeInterval(components.attoseconds) / 1e18)
+        TimeInterval(components.seconds) + (TimeInterval(components.attoseconds) / .attosecondsPerSecond)
     }
 }
 
@@ -1510,6 +1694,15 @@ extension Duration {
 extension Duration {
     /// Minimum `Duration` between automatic pings, so a zero or negative interval can't send pings continuously.
     fileprivate static let minimumAutomaticPingInterval: Duration = .milliseconds(1)
+}
+
+extension Int {
+    /// Maximum length of a close reason, as a close frame's payload is limited to 125 bytes, including the 2 byte code.
+    fileprivate static let maximumCloseReasonLength = 123
+}
+
+extension TimeInterval {
+    fileprivate static let attosecondsPerSecond: TimeInterval = 1e18
 }
 
 #endif

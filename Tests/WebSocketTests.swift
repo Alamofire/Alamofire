@@ -163,6 +163,122 @@ struct WebSocketTests {
     }
 
     @Test
+    func valuesAreEncodedOnTheSerializationQueue() async {
+        // Given
+        struct QueueRecordingEncoder: DataEncoder {
+            let queueLabel: Protected<String?>
+
+            func encode<Value: Encodable>(_ value: Value) throws -> Data {
+                queueLabel.write { $0 = String(cString: __dispatch_queue_get_label(nil)) }
+                return try JSONEncoder().encode(value)
+            }
+        }
+
+        let serializationQueue = DispatchQueue(label: "org.alamofire.tests.serializationQueue")
+        let session = stored(Session.independent(serializationQueue: serializationQueue))
+        let queueLabel = Protected<String?>(nil)
+        let request = session.webSocketRequest(.websocketEcho)
+        request.resume()
+
+        // When
+        let result: Result<Void, WebSocketRequest.SendError<WebSocketRequest.EncodingError>> =
+            await request.send(1, using: QueueRecordingEncoder(queueLabel: queueLabel))
+
+        // Then
+        #expect(result.isSuccess, "Send completed with \(result).")
+        #expect(queueLabel.read { $0 } == "org.alamofire.tests.serializationQueue")
+
+        await request.cancelAndWaitForFinish()
+    }
+
+    @Test
+    func messagesAreSentInOrderWhileEarlierValuesAreEncoding() async {
+        // Given
+        struct SlowEncoder: DataEncoder {
+            func encode<Value: Encodable>(_ value: Value) throws -> Data {
+                Thread.sleep(forTimeInterval: 0.3)
+                return try JSONEncoder().encode(value)
+            }
+        }
+
+        let session = stored(Session.independent(serializationQueue: DispatchQueue(label: "org.alamofire.tests.serializationQueue")))
+        let request = session.webSocketRequest(.websocketEcho)
+        let stream = request.streamingMessages()
+
+        // When
+        request.send(1, using: SlowEncoder(), queue: .global()) { _ in }
+        request.send("second", queue: .global()) { _ in }
+        var received: [URLSessionWebSocketTask.Message] = []
+        for await message in stream {
+            received.append(message)
+            if received.count == 2 { request.close(sending: .normalClosure) }
+        }
+
+        // Then
+        #expect(received == [.data(Data("1".utf8)), .string("second")])
+    }
+
+    @Test
+    func messagesWaitingOnAFailedEncodingAreSent() async {
+        // Given
+        struct EncodingFailure: Error {}
+        struct SlowFailingEncoder: DataEncoder {
+            func encode<Value: Encodable>(_ value: Value) throws -> Data {
+                Thread.sleep(forTimeInterval: 0.3)
+                throw EncodingFailure()
+            }
+        }
+
+        let session = stored(Session.independent(serializationQueue: DispatchQueue(label: "org.alamofire.tests.serializationQueue")))
+        let request = session.webSocketRequest(.websocketEcho)
+        let stream = request.streamingMessages()
+
+        // When
+        request.send(1, using: SlowFailingEncoder(), queue: .global()) { _ in }
+        request.send("second", queue: .global()) { _ in }
+        var received: [URLSessionWebSocketTask.Message] = []
+        for await message in stream {
+            received.append(message)
+            request.close(sending: .normalClosure)
+        }
+
+        // Then
+        #expect(received == [.string("second")])
+    }
+
+    @Test
+    func messagesWaitingOnACancelledEncodingAreSent() async {
+        // Given
+        struct SlowEncoder: DataEncoder {
+            func encode<Value: Encodable>(_ value: Value) throws -> Data {
+                Thread.sleep(forTimeInterval: 0.3)
+                return try JSONEncoder().encode(value)
+            }
+        }
+
+        let session = stored(Session.independent(serializationQueue: DispatchQueue(label: "org.alamofire.tests.serializationQueue")))
+        let request = session.webSocketRequest(.websocketEcho)
+        let stream = request.streamingMessages()
+        let firstSend = Task {
+            await request.send(1, using: SlowEncoder()) as Result<Void, WebSocketRequest.SendError<WebSocketRequest.EncodingError>>
+        }
+        try? await Task.sleep(for: .milliseconds(100))
+
+        // When
+        request.send("second", queue: .global()) { _ in }
+        firstSend.cancel()
+        var received: [URLSessionWebSocketTask.Message] = []
+        for await message in stream {
+            received.append(message)
+            request.close(sending: .normalClosure)
+        }
+
+        // Then
+        #expect(received == [.string("second")])
+        #expect(await firstSend.value.failure.map { if case .lost = $0 { true } else { false } } == true)
+    }
+
+    @Test
     func webSocketsCanStreamMessagesUsingAHandler() async {
         // Given
         let session = stored(Session.independent())
@@ -362,6 +478,72 @@ struct WebSocketTests {
         #expect(events == [.connected(protocol: nil),
                            .disconnected(closeCode: .normalClosure, reason: nil),
                            .completed(error: .nil)])
+    }
+
+    @Test
+    func encodableMessagesCanBeSentAsStrings() async throws {
+        // Given
+        struct CodableMessage: Equatable, Codable, Sendable {
+            var field = "value"
+        }
+
+        let session = stored(Session.independent())
+        let sendResult = Capture<Result<Void, WebSocketRequest.SendError<WebSocketRequest.EncodingError>>?>()
+
+        // When
+        let request = session.webSocketRequest(.websocketEcho)
+        request.streamMessageEvents { [unowned request] event in
+            switch event.kind {
+            case .connected:
+                request.send(CodableMessage(), using: .json(messageType: .string), queue: .global()) { sendResult.value = $0 }
+            case .receivedMessage:
+                request.close(sending: .normalClosure)
+            default:
+                break
+            }
+        }
+        let messages = await request.streamingMessages().collect()
+
+        // Then
+        #expect(sendResult.value?.isSuccess == true)
+        let message = try #require(messages.first)
+        guard case let .string(string) = message else {
+            Issue.record("Expected a .string message, received \(message).")
+            return
+        }
+        #expect(try JSONDecoder().decode(CodableMessage.self, from: Data(string.utf8)) == CodableMessage())
+    }
+
+    @Test
+    func encodableMessageEncoderDefaultsToDataMessages() throws {
+        // Given
+        let encoder = JSONWebSocketMessageEncoder<String>(encoder: JSONEncoder())
+
+        // When
+        let message = try encoder.encode("value")
+
+        // Then
+        #expect(encoder.messageType == .data)
+        #expect(message == .data(Data(#""value""#.utf8)))
+    }
+
+    @Test
+    func encodableMessageEncoderThrowsForNonUTF8Strings() {
+        // Given
+        struct NonUTF8Encoder: DataEncoder {
+            func encode<Value>(_ value: Value) throws -> Data where Value: Encodable {
+                Data([0xFF])
+            }
+        }
+
+        let encoder = EncodableWebSocketMessageEncoder<String, NonUTF8Encoder>(encoder: NonUTF8Encoder(), messageType: .string)
+
+        // When
+        let result = Result { () throws(WebSocketRequest.EncodingError) in try encoder.encode("value") }
+
+        // Then
+        let isInvalidUTF8 = if case .invalidUTF8(Data([0xFF])) = result.failure { true } else { false }
+        #expect(isInvalidUTF8, "Encoding completed with \(result).")
     }
 
     @Test
@@ -689,15 +871,13 @@ struct WebSocketTests {
         let request = session.webSocketRequest(.websocketEcho)
         let stream = request.streamingMessageEvents()
         async let events = stream.collect()
-        let result: Result<Void, WebSocketRequest.SendError<any Error>> = await request.send("hello", using: ThrowingEncoder())
+        let result: Result<Void, WebSocketRequest.SendError<WebSocketRequest.EncodingError>> = await request.send("hello", using: ThrowingEncoder())
         request.cancel()
         _ = await events
 
         // Then
-        let isEncoderFailure = result.failure.map { failure in
-            if case .encoder = failure { true } else { false }
-        } ?? false
-        #expect(isEncoderFailure)
+        let isEncodingFailure = if case let .encoder(.encoding(error)) = result.failure { error is EncodingFailure } else { false }
+        #expect(isEncodingFailure, "Send completed with \(result).")
     }
 
     @Test
