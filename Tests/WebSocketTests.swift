@@ -247,6 +247,61 @@ struct WebSocketTests {
     }
 
     @Test
+    func burstsOfMessagesAreSentInOrder() async {
+        // Given
+        let session = stored(Session.independent())
+        let request = session.webSocketRequest(.websocketEcho)
+        let stream = request.streamingMessages()
+        let count = 1000
+        let failures = Protected(0)
+
+        // When
+        for index in 0..<count {
+            if index.isMultiple(of: 2) {
+                request.send(index, queue: .global()) { if case .failure = $0 { failures.write { $0 += 1 } } }
+            } else {
+                request.send("\(index)", queue: .global()) { if case .failure = $0 { failures.write { $0 += 1 } } }
+            }
+        }
+        var received: [URLSessionWebSocketTask.Message] = []
+        for await message in stream {
+            received.append(message)
+            if received.count == count { request.close(sending: .normalClosure) }
+        }
+
+        // Then
+        let expected: [URLSessionWebSocketTask.Message] = (0..<count).map { index in
+            index.isMultiple(of: 2) ? .data(Data("\(index)".utf8)) : .string("\(index)")
+        }
+        #expect(received == expected)
+        #expect(failures.read { $0 } == 0)
+    }
+
+    @Test
+    func cancellingAQueuedSendDoesNotAffectTheOthers() async {
+        // Given
+        let session = stored(Session.independent())
+        let request = session.webSocketRequest(.websocketEcho(openDelay: 200))
+        let stream = request.streamingMessages()
+        request.send("first", queue: .global()) { _ in }
+        let secondSend = Task { await request.send("second") as Result<Void, WebSocketRequest.SendError<Never>> }
+        try? await Task.sleep(for: .milliseconds(20))
+        request.send("third", queue: .global()) { _ in }
+
+        // When
+        secondSend.cancel()
+        var received: [URLSessionWebSocketTask.Message] = []
+        for await message in stream {
+            received.append(message)
+            if received.count == 2 { request.close(sending: .normalClosure) }
+        }
+
+        // Then
+        #expect(received == [.string("first"), .string("third")])
+        #expect(await secondSend.value.failure?.isLost == true)
+    }
+
+    @Test
     func messagesWaitingOnACancelledEncodingAreSent() async {
         // Given
         struct SlowEncoder: DataEncoder {
@@ -1513,6 +1568,61 @@ struct WebSocketTests {
     }
 
     @Test
+    func automaticPingsContinueAfterSuspension() async throws {
+        // Given
+        let session = stored(Session.independent())
+        // The server closes the connection once it receives 5 pings.
+        let automaticPing = WebSocketRequest.Configuration.AutomaticPing(interval: .milliseconds(10))
+        let request = session.webSocketRequest(.websocketPings(count: 5), configuration: .init(automaticPing: automaticPing))
+        let stream = request.streamingMessageEvents(automaticallyCancelling: false)
+        _ = await request.sendPing()
+
+        // When
+        request.suspend()
+        // Long enough for every remaining ping to be sent, if pings were sent while suspended.
+        try await Task.sleep(for: .milliseconds(100))
+        let stateAfterSuspension = request.state
+        request.resume()
+        let events = await stream.collect()
+
+        // Then
+        #expect(stateAfterSuspension == .suspended)
+        #expect(events == [.connected, .disconnected(closeCode: .goingAway, reason: nil), .completed(error: .nil)])
+    }
+
+    @Test
+    func closingAfterTaskCompletesButBeforeItsCompletionIsDeliveredFinishesRequest() async throws {
+        // Given
+        let rootQueue = DispatchQueue(label: "org.alamofire.tests.rootQueue")
+        let session = stored(Session.independent(rootQueue: rootQueue))
+        let request = session.webSocketRequest(.status(404))
+        let stream = request.streamingMessageEvents(automaticallyCancelling: false)
+        while request.task?.state != .running {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        // Block delivery of the task's delegate callbacks, which are delivered on `rootQueue`. The failed handshake
+        // still completes the task.
+        let blocker = DispatchSemaphore(value: 0)
+        rootQueue.async { blocker.wait() }
+        var attempts = 0
+        while request.task?.state != .completed, attempts < 2000 {
+            try await Task.sleep(for: .milliseconds(1))
+            attempts += 1
+        }
+        let taskStateBeforeClosing = request.task?.state
+
+        // When
+        request.close(sending: .normalClosure)
+        blocker.signal()
+        let events = await stream.collect()
+
+        // Then
+        #expect(taskStateBeforeClosing == .completed)
+        #expect(events == [.completed(error: .nonNil)])
+        #expect(request.state == .cancelled)
+    }
+
+    @Test
     func suspendingWithInflightAutomaticPingDoesNotCancelRequest() async throws {
         // Given
         let session = stored(Session.independent())
@@ -1695,6 +1805,105 @@ final class WebSocketEventMonitor: EventMonitor {
 
     func requestDidFinish(_ request: Request) {
         didFinish()
+    }
+}
+
+struct WebSocketMessageQueueTests {
+    private func makeMessage(_ state: WebSocketRequest.PendingMessage.State) -> WebSocketRequest.PendingMessage {
+        WebSocketRequest.PendingMessage(id: UUID(), state: state) { _ in }
+    }
+
+    private func removeEncodedPrefix(from queue: inout WebSocketRequest.MessageQueue) -> [UUID] {
+        var ids: [UUID] = []
+        queue.removeEncodedPrefix { pendingMessage, _ in ids.append(pendingMessage.id) }
+        return ids
+    }
+
+    @Test
+    func encodedMessagesAreRemovedInOrderUntilAMessageIsEncoding() {
+        // Given
+        var queue = WebSocketRequest.MessageQueue()
+        let messages = [makeMessage(.encoded(.string("a"))),
+                        makeMessage(.encoded(.string("b"))),
+                        makeMessage(.encoding),
+                        makeMessage(.encoded(.string("d")))]
+        messages.forEach { queue.append($0) }
+
+        // When
+        let firstIDs = removeEncodedPrefix(from: &queue)
+        let didSetEncoded = queue.setEncoded(messages[2].id, .string("c"))
+        let secondIDs = removeEncodedPrefix(from: &queue)
+        let remaining = queue.removeAll()
+
+        // Then
+        #expect(firstIDs == [messages[0].id, messages[1].id])
+        #expect(didSetEncoded)
+        #expect(secondIDs == [messages[2].id, messages[3].id])
+        #expect(remaining.isEmpty)
+    }
+
+    @Test
+    func removedMessagesAreSkipped() {
+        // Given
+        var queue = WebSocketRequest.MessageQueue()
+        let encoding = makeMessage(.encoding)
+        let encoded = makeMessage(.encoded(.string("b")))
+        queue.append(encoding)
+        queue.append(encoded)
+
+        // When
+        let removed = queue.remove(encoding.id)
+        let didSetEncoded = queue.setEncoded(encoding.id, .string("a"))
+        let ids = removeEncodedPrefix(from: &queue)
+
+        // Then
+        #expect(removed?.id == encoding.id)
+        #expect(!queue.contains(encoding.id))
+        #expect(!didSetEncoded)
+        #expect(ids == [encoded.id])
+    }
+
+    @Test
+    func removeAllReturnsRemainingMessagesInOrder() {
+        // Given
+        var queue = WebSocketRequest.MessageQueue()
+        let messages = [makeMessage(.encoded(.string("a"))),
+                        makeMessage(.encoding),
+                        makeMessage(.encoding),
+                        makeMessage(.encoded(.string("d")))]
+        messages.forEach { queue.append($0) }
+        _ = removeEncodedPrefix(from: &queue)
+        _ = queue.remove(messages[2].id)
+
+        // When
+        let remaining = queue.removeAll()
+        let remainingAfterRemoval = queue.removeAll()
+
+        // Then
+        #expect(remaining.map(\.id) == [messages[1].id, messages[3].id])
+        #expect(remainingAfterRemoval.isEmpty)
+    }
+
+    @Test
+    func orderIsPreservedAcrossCompactions() {
+        // Given
+        var queue = WebSocketRequest.MessageQueue()
+        let messages = (0..<3000).map { _ in makeMessage(.encoding) }
+        messages.forEach { queue.append($0) }
+
+        // When
+        var ids: [UUID] = []
+        for (index, message) in messages.enumerated() {
+            _ = queue.setEncoded(message.id, .string("\(index)"))
+            ids += removeEncodedPrefix(from: &queue)
+            if index.isMultiple(of: 100) { queue.append(makeMessage(.encoding)) }
+        }
+
+        let remaining = queue.removeAll()
+
+        // Then
+        #expect(ids == messages.map(\.id))
+        #expect(remaining.count == 30)
     }
 }
 
