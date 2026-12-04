@@ -527,6 +527,28 @@ struct WebSocketTests {
     }
 
     @Test
+    func sendHandedToSocketSucceedsWhenClosed() async {
+        // Given
+        let session = stored(Session.independent())
+        let request = session.webSocketRequest(.websocketEcho)
+        let sendResult = Capture<Result<Void, WebSocketRequest.SendError<Never>>?>()
+
+        // When
+        request.streamMessageEvents { [unowned request] event in
+            guard case .connected = event.kind else { return }
+
+            // Large enough that the socket completes the send after its task completes.
+            request.send(.data(Data(count: 200_000)), queue: .global()) { sendResult.value = $0 }
+            request.close(sending: .normalClosure)
+        }
+        let events = await request.streamingMessageEvents().collect()
+
+        // Then
+        #expect(sendResult.value?.isSuccess == true, "Send completed with \(String(describing: sendResult.value)).")
+        #expect(events.suffix(1) == [.completed(error: .nil)])
+    }
+
+    @Test
     func sendReturnsLostWhenTaskIsCancelledBeforeSending() async {
         // Given
         let session = stored(Session.independent())

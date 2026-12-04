@@ -851,15 +851,10 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
             && (shouldAutomaticallyResume ?? delegate?.startImmediately) == true
     }
 
-    /// Removes all pending and inflight messages and pings, completing them with `.lost`.
+    /// Removes all pings and any messages not yet handed to the socket, completing them with `.lost`. Messages handed
+    /// to the socket are completed by its callback, as the socket still sends them before closing.
     private func drainPendingWork() {
-        let (messages, pings) = socketMutableState.write { socketMutableState in
-            defer {
-                socketMutableState.messages.removeAll()
-                socketMutableState.pings.removeAll()
-            }
-            return (socketMutableState.messages, Array(socketMutableState.pings.values))
-        }
+        let (messages, pings) = socketMutableState.write { $0.removeUnsentWork() }
 
         completeAsLost(messages, pings)
     }
@@ -885,8 +880,9 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         case encoder(EncoderFailure)
         /// Send failed due to the associated `URLSessionWebSocketTask` error.
         case socket(any Error)
-        /// A pending or inflight message was lost due to the request being cancelled, closed, or finished before the
-        /// send completed, or the calling `Task` being cancelled before the message was sent.
+        /// A message was lost due to the request being cancelled, closed, or finished, or the calling `Task` being
+        /// cancelled, before the message was handed to the socket. Messages handed to the socket complete with the
+        /// socket's result.
         case lost
 
         public var failedState: Request.State? {
@@ -990,7 +986,8 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
     ///   treated as `.resumed`.
     /// - If the instance is `.resumed` but the socket hasn't connected yet, the message is held until the socket
     ///   connects, at which point messages are sent in the order they were accepted. If the instance is cancelled,
-    ///   closed, or finishes before the send completes, `.lost` is returned.
+    ///   closed, or finishes before the message is handed to the socket, `.lost` is returned. Once handed to the
+    ///   socket, the send completes with the socket's result, even if the instance is closed.
     ///
     /// - Parameters:
     ///   - value:             Value to send.
@@ -1449,11 +1446,24 @@ extension WebSocketRequest.SocketMutableState {
         return pingsToSend
     }
 
+    /// Removes and returns all pings and any messages not yet handed to the socket. Messages handed to the socket stay
+    /// until its callback completes them.
+    mutating func removeUnsentWork() -> (messages: [WebSocketRequest.PendingMessage],
+                                         pings: [WebSocketRequest.PendingPing]) {
+        let unsentMessages = messages.filter { !$0.isSent }
+        messages.removeAll { !$0.isSent }
+        defer { pings.removeAll() }
+
+        return (unsentMessages, Array(pings.values))
+    }
+
+    /// Resets the state, returning all pings and any messages not yet handed to the socket. Messages handed to the
+    /// socket are kept until its callback completes them.
     mutating func resetReturningPendingWork() -> (messages: [WebSocketRequest.PendingMessage],
                                                   pings: [WebSocketRequest.PendingPing]) {
         cancelAutomaticPing()
-        let pendingWork = (messages, Array(pings.values))
-        self = .init(isClosed: isClosed, hasFinished: hasFinished)
+        let pendingWork = removeUnsentWork()
+        self = .init(messages: messages, isClosed: isClosed, hasFinished: hasFinished)
         return pendingWork
     }
 }
