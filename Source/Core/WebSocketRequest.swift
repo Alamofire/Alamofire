@@ -1643,6 +1643,10 @@ extension WebSocketRequest {
         private var head = 0
         private var messages: [UUID: PendingMessage] = [:]
 
+        var isEmpty: Bool {
+            messages.isEmpty
+        }
+
         mutating func append(_ message: PendingMessage) {
             order.append(message.id)
             messages[message.id] = message

@@ -194,22 +194,20 @@ struct WebSocketTests {
     @Test
     func messagesAreSentInOrderWhileEarlierValuesAreEncoding() async {
         // Given
-        struct SlowEncoder: DataEncoder {
-            func encode<Value: Encodable>(_ value: Value) throws -> Data {
-                Thread.sleep(forTimeInterval: 0.3)
-                return try JSONEncoder().encode(value)
-            }
-        }
-
-        let session = stored(Session.independent(serializationQueue: DispatchQueue(label: "org.alamofire.tests.serializationQueue")))
+        let serializationQueue = DispatchQueue(label: "org.alamofire.tests.serializationQueue")
+        let session = stored(Session.independent(serializationQueue: serializationQueue))
         let request = session.webSocketRequest(.websocketEcho)
-        let stream = request.streamingMessages()
+        var events = request.streamingMessageEvents().makeAsyncIterator()
+        await events.waitForConnection()
 
         // When
-        request.send(1, using: SlowEncoder(), queue: .global()) { _ in }
+        // Holds the first value's encoding, so the second message waits behind it.
+        serializationQueue.suspend()
+        request.send(1, queue: .global()) { _ in }
         request.send("second", queue: .global()) { _ in }
+        serializationQueue.resume()
         var received: [URLSessionWebSocketTask.Message] = []
-        for await message in stream {
+        while let message = await events.nextMessage() {
             received.append(message)
             if received.count == 2 { request.close(sending: .normalClosure) }
         }
@@ -221,23 +219,28 @@ struct WebSocketTests {
     @Test
     func messagesWaitingOnAFailedEncodingAreSent() async {
         // Given
-        struct EncodingFailure: Error {}
-        struct SlowFailingEncoder: DataEncoder {
+        struct FailingEncoder: DataEncoder {
+            struct Failure: Error {}
+
             func encode<Value: Encodable>(_ value: Value) throws -> Data {
-                Thread.sleep(forTimeInterval: 0.3)
-                throw EncodingFailure()
+                throw Failure()
             }
         }
 
-        let session = stored(Session.independent(serializationQueue: DispatchQueue(label: "org.alamofire.tests.serializationQueue")))
+        let serializationQueue = DispatchQueue(label: "org.alamofire.tests.serializationQueue")
+        let session = stored(Session.independent(serializationQueue: serializationQueue))
         let request = session.webSocketRequest(.websocketEcho)
-        let stream = request.streamingMessages()
+        var events = request.streamingMessageEvents().makeAsyncIterator()
+        await events.waitForConnection()
 
         // When
-        request.send(1, using: SlowFailingEncoder(), queue: .global()) { _ in }
+        // Holds the first value's encoding, so the second message waits behind it.
+        serializationQueue.suspend()
+        request.send(1, using: FailingEncoder(), queue: .global()) { _ in }
         request.send("second", queue: .global()) { _ in }
+        serializationQueue.resume()
         var received: [URLSessionWebSocketTask.Message] = []
-        for await message in stream {
+        while let message = await events.nextMessage() {
             received.append(message)
             request.close(sending: .normalClosure)
         }
@@ -302,35 +305,40 @@ struct WebSocketTests {
     }
 
     @Test
-    func messagesWaitingOnACancelledEncodingAreSent() async {
+    func messagesWaitingOnACancelledEncodingAreSent() async throws {
         // Given
-        struct SlowEncoder: DataEncoder {
-            func encode<Value: Encodable>(_ value: Value) throws -> Data {
-                Thread.sleep(forTimeInterval: 0.3)
-                return try JSONEncoder().encode(value)
-            }
-        }
-
-        let session = stored(Session.independent(serializationQueue: DispatchQueue(label: "org.alamofire.tests.serializationQueue")))
+        let serializationQueue = DispatchQueue(label: "org.alamofire.tests.serializationQueue")
+        let session = stored(Session.independent(serializationQueue: serializationQueue))
         let request = session.webSocketRequest(.websocketEcho)
-        let stream = request.streamingMessages()
+        var events = request.streamingMessageEvents().makeAsyncIterator()
+        await events.waitForConnection()
+        // Holds the first value's encoding, so the second message waits behind it.
+        serializationQueue.suspend()
         let firstSend = Task {
-            await request.send(1, using: SlowEncoder()) as Result<Void, WebSocketRequest.SendError<WebSocketRequest.EncodingError>>
+            await request.send(1) as Result<Void, WebSocketRequest.SendError<WebSocketRequest.EncodingError>>
         }
-        try? await Task.sleep(for: .milliseconds(100))
+        // The first message is accepted inside `firstSend`, so wait for it before sending the second behind it.
+        var isAccepted = false
+        for _ in 0..<2000 where !isAccepted {
+            try await Task.sleep(for: .milliseconds(1))
+            isAccepted = !request.socketMutableState.read(\.messages.isEmpty)
+        }
 
         // When
         request.send("second", queue: .global()) { _ in }
         firstSend.cancel()
+        let firstResult = await firstSend.value
+        serializationQueue.resume()
         var received: [URLSessionWebSocketTask.Message] = []
-        for await message in stream {
+        while let message = await events.nextMessage() {
             received.append(message)
             request.close(sending: .normalClosure)
         }
 
         // Then
+        #expect(isAccepted)
         #expect(received == [.string("second")])
-        #expect(await firstSend.value.failure.map { if case .lost = $0 { true } else { false } } == true)
+        #expect(firstResult.failure?.isLost == true)
     }
 
     @Test
@@ -1669,19 +1677,34 @@ struct WebSocketTests {
         let request = session.webSocketRequest(.websocketEcho)
         let stream = request.streamingMessageEvents(automaticallyCancelling: false)
         _ = await request.sendPing()
+        let resumedAt = Protected<ContinuousClock.Instant?>(nil)
 
         // When
-        let result = await withCheckedContinuation { continuation in
-            // The timeout leaves a wide margin for the pong to arrive once resumed, even on a loaded machine.
-            request.sendPing(timeout: .milliseconds(500)) { continuation.resume(returning: $0) }
+        let (result, completedAt) = await withCheckedContinuation { continuation in
+            request.sendPing(timeout: .milliseconds(200)) { continuation.resume(returning: ($0, ContinuousClock.now)) }
             request.suspend()
             // Stay suspended past the timeout.
-            request.underlyingQueue.asyncAfter(deadline: .now() + .milliseconds(700)) { request.resume() }
+            request.underlyingQueue.asyncAfter(deadline: .now() + .milliseconds(400)) {
+                resumedAt.write { $0 = .now }
+                request.resume()
+            }
         }
 
         // Then
-        let isPong = if case .pong = result { true } else { false }
-        #expect(isPong, "\(result)")
+        // URLSession may lose a ping that's inflight while suspended, so it can still time out, but only once its
+        // remaining timeout has elapsed after resuming.
+        switch result {
+        case .pong:
+            break
+        case .timedOut:
+            let resumedAt = resumedAt.read { $0 }
+            #expect(resumedAt != nil, "Timed out while suspended.")
+            if let resumedAt {
+                #expect(completedAt - resumedAt >= .milliseconds(150), "Timed out \(completedAt - resumedAt) after resuming.")
+            }
+        default:
+            Issue.record("Ping completed with \(result).")
+        }
         _ = stream
 
         await request.cancelAndWaitForFinish()
@@ -2223,6 +2246,25 @@ fileprivate func == <Success: TestKindReceivedValue, Failure>(lhs: [WebSocketReq
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
 fileprivate func == <Success: TestKindReceivedValue, Failure>(lhs: [TestKind<Success>], rhs: [WebSocketRequest.Event<Success, Failure>]) -> Bool {
     rhs == lhs
+}
+
+@available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
+extension StreamOf.Iterator where Element == WebSocketRequest.Event<URLSessionWebSocketTask.Message, Never> {
+    /// Waits for the `.connected` event, so later sends are flushed by the send path rather than by connecting.
+    mutating func waitForConnection() async {
+        while let event = await next() {
+            if case .connected = event.kind { return }
+        }
+    }
+
+    /// Returns the next received message, skipping other events, or `nil` once the stream finishes.
+    mutating func nextMessage() async -> URLSessionWebSocketTask.Message? {
+        while let event = await next() {
+            if let message = event.message { return message }
+        }
+
+        return nil
+    }
 }
 
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
