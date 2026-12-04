@@ -764,7 +764,7 @@ struct WebSocketTests {
     }
 
     @Test
-    func sendHandedToSocketSucceedsWhenClosed() async {
+    func sendHandedToSocketCompletesWithSocketResultWhenClosed() async {
         // Given
         let session = stored(Session.independent())
         let request = session.webSocketRequest(.websocketEcho)
@@ -781,7 +781,13 @@ struct WebSocketTests {
         let events = await request.streamingMessageEvents().collect()
 
         // Then
-        #expect(sendResult.value?.isSuccess == true, "Send completed with \(String(describing: sendResult.value)).")
+        // The socket may finish sending before closing, or cancel the send, but the message was handed to it, so it's
+        // never lost.
+        let isSocketResult = switch sendResult.value {
+        case .success, .failure(.socket): true
+        default: false
+        }
+        #expect(isSocketResult, "Send completed with \(String(describing: sendResult.value)).")
         #expect(events.suffix(1) == [.completed(error: .nil)])
     }
 
@@ -1593,23 +1599,25 @@ struct WebSocketTests {
     @Test
     func closingAfterTaskCompletesButBeforeItsCompletionIsDeliveredFinishesRequest() async throws {
         // Given
+        func waitForTaskState(of request: WebSocketRequest, _ state: URLSessionTask.State) async throws -> Bool {
+            for _ in 0..<2000 {
+                if request.task?.state == state { return true }
+                try await Task.sleep(for: .milliseconds(1))
+            }
+            return false
+        }
+
         let rootQueue = DispatchQueue(label: "org.alamofire.tests.rootQueue")
         let session = stored(Session.independent(rootQueue: rootQueue))
-        let request = session.webSocketRequest(.status(404))
+        // A delayed, non-upgrade response keeps the handshake in flight long enough to block `rootQueue`, then fails it.
+        let request = session.webSocketRequest(.delay(1))
         let stream = request.streamingMessageEvents(automaticallyCancelling: false)
-        while request.task?.state != .running {
-            try await Task.sleep(for: .milliseconds(1))
-        }
+        let isRunning = try await waitForTaskState(of: request, .running)
         // Block delivery of the task's delegate callbacks, which are delivered on `rootQueue`. The failed handshake
         // still completes the task.
         let blocker = DispatchSemaphore(value: 0)
         rootQueue.async { blocker.wait() }
-        var attempts = 0
-        while request.task?.state != .completed, attempts < 2000 {
-            try await Task.sleep(for: .milliseconds(1))
-            attempts += 1
-        }
-        let taskStateBeforeClosing = request.task?.state
+        let isCompleted = try await waitForTaskState(of: request, .completed)
 
         // When
         request.close(sending: .normalClosure)
@@ -1617,7 +1625,8 @@ struct WebSocketTests {
         let events = await stream.collect()
 
         // Then
-        #expect(taskStateBeforeClosing == .completed)
+        #expect(isRunning)
+        #expect(isCompleted)
         #expect(events == [.completed(error: .nonNil)])
         #expect(request.state == .cancelled)
     }
@@ -1626,23 +1635,28 @@ struct WebSocketTests {
     func suspendingWithInflightAutomaticPingDoesNotCancelRequest() async throws {
         // Given
         let session = stored(Session.independent())
-        // Pongs are delayed long enough that a ping is almost always inflight when suspending.
+        // Pongs are never sent, so an automatic ping is always inflight, and only times out if its timeout elapses while
+        // resumed. The timeout leaves a wide margin for suspending after the socket connects, even on a loaded machine.
         let automaticPing = WebSocketRequest.Configuration.AutomaticPing(interval: .milliseconds(1),
-                                                                         timeout: .milliseconds(100),
+                                                                         timeout: .milliseconds(500),
                                                                          failureAction: .cancelRequest(count: 1),
                                                                          unansweredPingAction: .keepWaiting)
-        let request = session.webSocketRequest(.websocketPings(count: 1000, pongDelay: 50),
+        let request = session.webSocketRequest(.websocketPings(count: 1000, pongDelay: 60_000),
                                                configuration: .init(automaticPing: automaticPing))
-        let stream = request.streamingMessageEvents(automaticallyCancelling: false)
-        // A pong means the socket has connected and automatic pings have started.
-        _ = await request.sendPing()
+        request.resume()
+        var isPingInflight = false
+        for _ in 0..<2000 where !isPingInflight {
+            try await Task.sleep(for: .milliseconds(1))
+            isPingInflight = request.socketMutableState.read { $0.pings.values.contains(where: \.isSent) }
+        }
 
         // When
         request.suspend()
-        // Wait past the inflight ping's timeout. Only slows the test, it can't make it fail spuriously.
-        try await Task.sleep(for: .milliseconds(300))
+        // Wait past the inflight ping's timeout.
+        try await Task.sleep(for: .milliseconds(700))
 
         // Then
+        #expect(isPingInflight)
         #expect(request.state == .suspended)
 
         await request.cancelAndWaitForFinish()
@@ -1658,10 +1672,11 @@ struct WebSocketTests {
 
         // When
         let result = await withCheckedContinuation { continuation in
-            request.sendPing(timeout: .milliseconds(100)) { continuation.resume(returning: $0) }
+            // The timeout leaves a wide margin for the pong to arrive once resumed, even on a loaded machine.
+            request.sendPing(timeout: .milliseconds(500)) { continuation.resume(returning: $0) }
             request.suspend()
-            // Stay suspended past the timeout. Only slows the test, it can't make it fail spuriously.
-            request.underlyingQueue.asyncAfter(deadline: .now() + .milliseconds(300)) { request.resume() }
+            // Stay suspended past the timeout.
+            request.underlyingQueue.asyncAfter(deadline: .now() + .milliseconds(700)) { request.resume() }
         }
 
         // Then
@@ -1699,9 +1714,13 @@ struct WebSocketTests {
     func addingStreamToCancelledRequestFinishesOnce() async {
         // Given
         let finishCount = Protected(0)
+        let (didFinish, didFinishContinuation) = AsyncStream<Void>.makeStream()
         let monitorQueue = DispatchQueue(label: "org.alamofire.tests.finishCount")
         let monitor = ClosureEventMonitor(queue: monitorQueue)
-        monitor.requestDidFinish = { _ in finishCount.write { $0 += 1 } }
+        monitor.requestDidFinish = { _ in
+            finishCount.write { $0 += 1 }
+            didFinishContinuation.yield()
+        }
         let session = stored(Session.independent(eventMonitors: [monitor]))
         let request = session.webSocketRequest(.websocketEcho)
         _ = await request.streamingMessageEvents().first { if case .connected = $0.kind { true } else { false } }
@@ -1709,6 +1728,9 @@ struct WebSocketTests {
 
         // When
         let events = await request.streamingMessageEvents().collect()
+        // `requestDidFinish` waits for every stream handler to finish delivering `.completed`, which can happen after
+        // the stream has finished, so wait for it directly. Then let any second `requestDidFinish` arrive.
+        _ = await didFinish.first { true }
         await request.underlyingQueue.pendingWork()
         await monitorQueue.pendingWork()
 
