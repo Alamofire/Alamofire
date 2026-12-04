@@ -99,8 +99,12 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
                 case fail
             }
 
-            /// `Duration` between receiving a pong, or a ping failing, and sending the next ping.
-            public var interval: Duration
+            /// `Duration` between receiving a pong, or a ping failing, and sending the next ping. Values below 1
+            /// millisecond are treated as 1 millisecond.
+            public var interval: Duration {
+                didSet { interval = max(interval, .minimumAutomaticPingInterval) }
+            }
+
             /// `Duration` to wait for each pong before the ping is considered failed, if any.
             public var timeout: Duration?
             /// `FailureAction` to take when pings fail.
@@ -112,7 +116,8 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
             ///
             /// - Parameters:
             ///   - interval:             `Duration` between receiving a pong, or a ping failing, and sending the next
-            ///                           ping. Defaults to `.seconds(5)`.
+            ///                           ping. Values below 1 millisecond are treated as 1 millisecond. Defaults to
+            ///                           `.seconds(5)`.
             ///   - timeout:              `Duration` to wait for each pong before the ping is considered failed. Time
             ///                           spent suspended doesn't count toward the timeout. `nil` by default, which
             ///                           waits according to `unansweredPingAction`.
@@ -124,7 +129,7 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
                         timeout: Duration? = nil,
                         failureAction: FailureAction = .continue,
                         unansweredPingAction: UnansweredPingAction = .fail) {
-                self.interval = interval
+                self.interval = max(interval, .minimumAutomaticPingInterval)
                 self.timeout = timeout
                 self.failureAction = failureAction
                 self.unansweredPingAction = unansweredPingAction
@@ -1489,6 +1494,12 @@ extension Duration {
     var timeInterval: TimeInterval {
         TimeInterval(components.seconds) + (TimeInterval(components.attoseconds) / 1e18)
     }
+}
+
+@available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
+extension Duration {
+    /// Minimum `Duration` between automatic pings, so a zero or negative interval can't send pings continuously.
+    fileprivate static let minimumAutomaticPingInterval: Duration = .milliseconds(1)
 }
 
 #endif

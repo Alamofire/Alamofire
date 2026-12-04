@@ -897,6 +897,26 @@ struct WebSocketTests {
                            .completed(error: .nil)])
     }
 
+    @Test(arguments: [Duration.zero, .seconds(-1), .nanoseconds(1)])
+    func automaticPingIntervalIsAtLeastOneMillisecond(interval: Duration) {
+        // Given
+        let failingPing = WebSocketRequest.Configuration.AutomaticPing(interval: interval)
+        let waitingPing = WebSocketRequest.Configuration.AutomaticPing(interval: interval,
+                                                                       timeout: .seconds(1),
+                                                                       unansweredPingAction: .keepWaiting)
+        var mutatedPing = WebSocketRequest.Configuration.AutomaticPing()
+
+        // When
+        mutatedPing.interval = interval
+
+        // Then
+        #expect(failingPing.interval == .milliseconds(1))
+        #expect(failingPing.effectiveTimeout == .milliseconds(1))
+        #expect(waitingPing.interval == .milliseconds(1))
+        #expect(waitingPing.effectiveTimeout == .seconds(1))
+        #expect(mutatedPing.interval == .milliseconds(1))
+    }
+
     @Test
     func automaticPingTimeoutsCancelRequest() async {
         // Given
