@@ -70,7 +70,9 @@ extension Equatable {
 func _isEqualError<E: Error>(_ lhs: E, _ rhs: any Error) -> Bool {
     guard type(of: lhs) == type(of: rhs), let rhs = rhs as? E else { return false }
 
-    guard let lhs = lhs as? (any Equatable) else {
+    // Cast through `Any`. Casting `E` directly warns that the cast always succeeds, as the compiler counts bridging any
+    // `Error` to `NSError`, which is `Equatable`, but the runtime cast doesn't bridge.
+    guard let lhs = lhs as Any as? any Equatable else {
         return (lhs as AnyObject) === (rhs as AnyObject)
     }
 
