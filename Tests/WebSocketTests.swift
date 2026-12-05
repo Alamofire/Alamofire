@@ -2015,13 +2015,19 @@ struct WebSocketTests {
 
         // When
         let value = try await request.receive(TestResponse.self)
-        let failure = await Result { () async throws(WebSocketRequest.DecodingError) in try await request.receive(Unmatched.self) }
+        let failure: WebSocketRequest.DecodingError?
+        do throws(WebSocketRequest.DecodingError) {
+            _ = try await request.receive(Unmatched.self)
+            failure = nil
+        } catch {
+            failure = error
+        }
         await request.cancelAndWaitForFinish()
 
         // Then
         #expect(value != nil)
-        let isDecodingFailure = if case .decoding = failure.failure { true } else { false }
-        #expect(isDecodingFailure, "Receive completed with \(failure).")
+        let isDecodingFailure = if case .decoding = failure { true } else { false }
+        #expect(isDecodingFailure, "Receive completed with \(String(describing: failure)).")
     }
 
     @Test
