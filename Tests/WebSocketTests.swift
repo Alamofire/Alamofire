@@ -1299,6 +1299,67 @@ struct WebSocketTests {
     }
 
     @Test
+    func webSocketsCanConnectAfterRedirectToAnotherHost() async {
+        // Given
+        let session = stored(Session.independent())
+        var components = URLComponents(url: Endpoint.websocketEcho.url, resolvingAgainstBaseURL: false)!
+        // Firewalk only upgrades the first request on a connection, so redirect to another host for a new connection.
+        components.host = components.host == "localhost" ? "127.0.0.1" : "localhost"
+        let request = session.webSocketRequest(.redirectTo(components.url!.absoluteString))
+        var events = request.streamingMessageEvents().makeAsyncIterator()
+        await events.waitForConnection()
+
+        // When
+        let result: Result<Void, WebSocketRequest.SendError<Never>> = await request.send("redirected")
+        let message = await events.nextMessage()
+        request.close(sending: .normalClosure)
+        while await events.next() != nil {}
+
+        // Then
+        #expect(result.isSuccess, "Send completed with \(result).")
+        #expect(message == .string("redirected"))
+        #expect(request.response?.statusCode == 101)
+        #expect(request.response?.url?.host == components.host)
+    }
+
+    @Test(arguments: [("http://example.com/socket", "ws://example.com/socket"),
+                      ("https://example.com/socket", "wss://example.com/socket"),
+                      ("ws://example.com/socket", "ws://example.com/socket"),
+                      ("wss://example.com/socket", "wss://example.com/socket")])
+    func cURLRequestUsesWebSocketSchemeAndRequestedProtocols(url: String, expectedURL: String) {
+        // Given
+        let session = stored(Session.independent())
+        let request = session.webSocketRequest(to: url, configuration: .protocols(["chat", "superchat"]))
+
+        // When
+        let cURLRequest = request.cURLRequest(for: URLRequest(url: URL(string: url)!))
+
+        // Then
+        #expect(cURLRequest.url?.absoluteString == expectedURL)
+        #expect(cURLRequest.headers["Sec-WebSocket-Protocol"] == "chat, superchat")
+    }
+
+    @Test
+    func cURLDescriptionDescribesWebSocketHandshake() async {
+        // Given
+        let session = stored(Session.independent())
+        let request = session.webSocketRequest(.websocketEcho, configuration: .protocols(["chat"]))
+
+        // When
+        let description = await withCheckedContinuation { continuation in
+            request.cURLDescription { continuation.resume(returning: $0) }
+            request.resume()
+        }
+        await request.cancelAndWaitForFinish()
+
+        // Then
+        let expectedURL = Endpoint.websocketEcho.url.absoluteString.replacingOccurrences(of: "http://", with: "ws://")
+        #expect(description.hasSuffix("\"\(expectedURL)\""), "Description: \(description)")
+        #expect(description.contains("-H \"Sec-WebSocket-Protocol: chat\""), "Description: \(description)")
+        #expect(request.request?.headers["Sec-WebSocket-Protocol"] == nil)
+    }
+
+    @Test
     func completedEventCarriesRequestResponseAndMetrics() async {
         // Given
         let session = stored(Session.independent())

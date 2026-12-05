@@ -776,6 +776,16 @@ public class Request: @unchecked Sendable {
         fatalError("Subclasses must override.")
     }
 
+    /// Returns `request` as described by `cURLDescription()`, so subclasses can reflect changes made when creating
+    /// their `URLSessionTask`s, or the URL curl needs to perform the same request.
+    ///
+    /// - Parameter request: `URLRequest` to describe.
+    ///
+    /// - Returns:           The `URLRequest` to describe.
+    func cURLRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
     // MARK: - Public API
 
     // These APIs are callable from any queue.
@@ -1013,6 +1023,86 @@ public class Request: @unchecked Sendable {
         return self
     }
 
+    /// cURL representation of the instance.
+    ///
+    /// - Returns: The cURL equivalent of the instance.
+    public func cURLDescription() -> String {
+        guard
+            let request = lastRequest,
+            let url = request.url,
+            let host = url.host,
+            let method = request.httpMethod else { return "$ curl command could not be created" }
+
+        let describedRequest = cURLRequest(for: request)
+        var components = ["$ curl -v"]
+
+        // curl infers GET, or POST when sending a body, and notes any `-X` which matches what it infers. `-X HEAD` makes
+        // curl wait for a body that never arrives, so use `-I`, which can't be combined with a body.
+        if method == "HEAD", describedRequest.httpBody == nil {
+            components.append("-I")
+        } else if method != (describedRequest.httpBody == nil ? "GET" : "POST") {
+            components.append("-X \(method)")
+        }
+
+        if let credentialStorage = delegate?.sessionConfiguration.urlCredentialStorage {
+            let protectionSpace = URLProtectionSpace(host: host,
+                                                     port: url.port ?? 0,
+                                                     protocol: url.scheme,
+                                                     realm: host,
+                                                     authenticationMethod: NSURLAuthenticationMethodHTTPBasic)
+
+            if let credentials = credentialStorage.credentials(for: protectionSpace)?.values {
+                for credential in credentials {
+                    guard let user = credential.user, let password = credential.password else { continue }
+                    components.append("-u \(user):\(password)")
+                }
+            } else {
+                if let credential, let user = credential.user, let password = credential.password {
+                    components.append("-u \(user):\(password)")
+                }
+            }
+        }
+
+        if let configuration = delegate?.sessionConfiguration, configuration.httpShouldSetCookies {
+            if
+                let cookieStorage = configuration.httpCookieStorage,
+                let cookies = cookieStorage.cookies(for: url), !cookies.isEmpty {
+                let allCookies = cookies.map { "\($0.name)=\($0.value)" }.joined(separator: ";")
+
+                components.append("-b \"\(allCookies)\"")
+            }
+        }
+
+        var headers = HTTPHeaders()
+
+        if let sessionHeaders = delegate?.sessionConfiguration.headers {
+            for header in sessionHeaders where header.name != "Cookie" {
+                headers[header.name] = header.value
+            }
+        }
+
+        for header in describedRequest.headers where header.name != "Cookie" {
+            headers[header.name] = header.value
+        }
+
+        for header in headers {
+            let escapedValue = header.value.replacingOccurrences(of: "\"", with: "\\\"")
+            components.append("-H \"\(header.name): \(escapedValue)\"")
+        }
+
+        if let httpBodyData = describedRequest.httpBody {
+            let httpBody = String(decoding: httpBodyData, as: UTF8.self)
+            var escapedBody = httpBody.replacingOccurrences(of: "\\\"", with: "\\\\\"")
+            escapedBody = escapedBody.replacingOccurrences(of: "\"", with: "\\\"")
+
+            components.append("-d \"\(escapedBody)\"")
+        }
+
+        components.append("\"\((describedRequest.url ?? url).absoluteString)\"")
+
+        return components.joined(separator: " \\\n\t")
+    }
+
     /// Sets a closure to called whenever Alamofire creates a `URLRequest` for this instance.
     ///
     /// - Note: This closure will be called multiple times if the instance adapts incoming `URLRequest`s or is retried.
@@ -1248,81 +1338,6 @@ extension Request: CustomStringConvertible {
         let requestDescription = "\(method) \(url.absoluteString)"
 
         return response.map { "\(requestDescription) (\($0.statusCode))" } ?? requestDescription
-    }
-}
-
-extension Request {
-    /// cURL representation of the instance.
-    ///
-    /// - Returns: The cURL equivalent of the instance.
-    public func cURLDescription() -> String {
-        guard
-            let request = lastRequest,
-            let url = request.url,
-            let host = url.host,
-            let method = request.httpMethod else { return "$ curl command could not be created" }
-
-        var components = ["$ curl -v"]
-
-        components.append("-X \(method)")
-
-        if let credentialStorage = delegate?.sessionConfiguration.urlCredentialStorage {
-            let protectionSpace = URLProtectionSpace(host: host,
-                                                     port: url.port ?? 0,
-                                                     protocol: url.scheme,
-                                                     realm: host,
-                                                     authenticationMethod: NSURLAuthenticationMethodHTTPBasic)
-
-            if let credentials = credentialStorage.credentials(for: protectionSpace)?.values {
-                for credential in credentials {
-                    guard let user = credential.user, let password = credential.password else { continue }
-                    components.append("-u \(user):\(password)")
-                }
-            } else {
-                if let credential, let user = credential.user, let password = credential.password {
-                    components.append("-u \(user):\(password)")
-                }
-            }
-        }
-
-        if let configuration = delegate?.sessionConfiguration, configuration.httpShouldSetCookies {
-            if
-                let cookieStorage = configuration.httpCookieStorage,
-                let cookies = cookieStorage.cookies(for: url), !cookies.isEmpty {
-                let allCookies = cookies.map { "\($0.name)=\($0.value)" }.joined(separator: ";")
-
-                components.append("-b \"\(allCookies)\"")
-            }
-        }
-
-        var headers = HTTPHeaders()
-
-        if let sessionHeaders = delegate?.sessionConfiguration.headers {
-            for header in sessionHeaders where header.name != "Cookie" {
-                headers[header.name] = header.value
-            }
-        }
-
-        for header in request.headers where header.name != "Cookie" {
-            headers[header.name] = header.value
-        }
-
-        for header in headers {
-            let escapedValue = header.value.replacingOccurrences(of: "\"", with: "\\\"")
-            components.append("-H \"\(header.name): \(escapedValue)\"")
-        }
-
-        if let httpBodyData = request.httpBody {
-            let httpBody = String(decoding: httpBodyData, as: UTF8.self)
-            var escapedBody = httpBody.replacingOccurrences(of: "\\\"", with: "\\\\\"")
-            escapedBody = escapedBody.replacingOccurrences(of: "\"", with: "\\\"")
-
-            components.append("-d \"\(escapedBody)\"")
-        }
-
-        components.append("\"\(url.absoluteString)\"")
-
-        return components.joined(separator: " \\\n\t")
     }
 }
 

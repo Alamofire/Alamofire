@@ -36,22 +36,35 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         case completed(Completion)
     }
 
+    /// Event produced by a `WebSocketRequest`, delivered to stream handlers and `EventMonitor`s. `Success` is the type
+    /// of a received message once decoded, and `Failure` the type of error produced when decoding fails.
     public struct Event<Success: Sendable, Failure: Error>: Sendable {
+        /// Kind of `Event` produced.
         public enum Kind: Sendable {
+            /// The socket connected, with the subprotocol selected by the server, if any.
             case connected(protocol: String?)
+            /// A message was received and decoded.
             case receivedMessage(Success)
+            /// A message was received but decoding it failed. Decoding failures don't end the stream.
             case decoderFailed(Failure)
             /// Server disconnected or WebSocketRequest was cancelled with a specific code.
             ///
             /// - Note: This event is not received when cancelling without a code or when a error is produced.
             ///
             case disconnected(closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?)
+            /// The instance completed, with its final `Completion`.
+            ///
+            /// - Note: This is always the last event delivered, after every accepted send has completed.
+            ///
             case completed(Completion)
         }
 
+        /// `WebSocketRequest` which produced the event. Held weakly, so `nil` if the instance has been released.
         public weak var socket: WebSocketRequest?
 
+        /// `Kind` of the event.
         public let kind: Kind
+        /// The received message, if `kind` is `.receivedMessage`, otherwise `nil`.
         public var message: Success? {
             guard case let .receivedMessage(message) = kind else { return nil }
 
@@ -64,6 +77,7 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         }
     }
 
+    /// Final state of a `WebSocketRequest`, delivered with the `.completed` event.
     public struct Completion: Equatable, Sendable {
         /// Last `URLRequest` issued by the instance.
         public let request: URLRequest?
@@ -75,14 +89,17 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         public let error: AFError?
     }
 
+    /// Configuration of a `WebSocketRequest`'s connection.
     public struct Configuration: Sendable {
+        /// Configuration of the automatic pings sent to the server while the socket is connected.
         public struct AutomaticPing: Sendable {
+            /// Action to take when automatic pings fail, due to an error or a timeout. A pong resets the failure count.
             public enum FailureAction: Sendable {
                 /// Continue automatic pings.
                 case `continue`
-                /// Stop automatic ping after `count` failures.
+                /// Stop automatic pings after `count` consecutive failures.
                 case stopAutomaticPing(count: Int)
-                /// Cancel `WebSocketRequest` after `count` failures.
+                /// Cancel `WebSocketRequest` after `count` consecutive failures.
                 case cancelRequest(count: Int)
             }
 
@@ -144,24 +161,52 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
             }
         }
 
+        /// `Configuration` with default values: no protocols, a maximum message size of 1 MiB, and no automatic pings.
         public static var `default`: Self { Self() }
 
+        /// Creates a `Configuration` which requests the provided subprotocols.
+        ///
+        /// - Parameter protocols: Subprotocols to request, sent in the `Sec-WebSocket-Protocol` header.
+        ///
+        /// - Returns:             The `Configuration`.
         public static func protocols(_ protocols: [String]) -> Self {
             Self(protocols: protocols)
         }
 
+        /// Creates a `Configuration` with the provided maximum message size.
+        ///
+        /// - Parameter maximumMessageSize: Maximum size, in bytes, of a received message.
+        ///
+        /// - Returns:                      The `Configuration`.
         public static func maximumMessageSize(_ maximumMessageSize: Int) -> Self {
             Self(maximumMessageSize: maximumMessageSize)
         }
 
+        /// Creates a `Configuration` which sends automatic pings, using the default `AutomaticPing` values other than
+        /// the interval.
+        ///
+        /// - Parameter pingInterval: `TimeInterval`, in seconds, between receiving a pong, or a ping failing, and
+        ///                           sending the next ping.
+        ///
+        /// - Returns:                The `Configuration`.
         public static func pingInterval(_ pingInterval: TimeInterval) -> Self {
             Self(automaticPing: .init(interval: .seconds(pingInterval)))
         }
 
-        public let protocols: [String]
-        public let maximumMessageSize: Int
-        public let automaticPing: AutomaticPing?
+        /// Subprotocols requested from the server.
+        public var protocols: [String]
+        /// Maximum size, in bytes, of a received message, applied to the `URLSessionWebSocketTask`.
+        public var maximumMessageSize: Int
+        /// `AutomaticPing` used once connected. `nil` if automatic pings aren't sent.
+        public var automaticPing: AutomaticPing?
 
+        /// Creates an instance.
+        ///
+        /// - Parameters:
+        ///   - protocols:          Subprotocols to request. Empty by default.
+        ///   - maximumMessageSize: Maximum size, in bytes, of a received message. 1 MiB (`1_048_576`) by default.
+        ///   - automaticPing:      `AutomaticPing` to use once connected. `nil` by default, which sends no automatic
+        ///                         pings.
         public init(protocols: [String] = [], maximumMessageSize: Int = 1_048_576, automaticPing: AutomaticPing? = nil) {
             self.protocols = protocols
             self.maximumMessageSize = maximumMessageSize
@@ -181,7 +226,7 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
             public let latency: TimeInterval
         }
 
-        /// Received a pong with the associated state.
+        /// Received a pong, with the associated `Pong`.
         case pong(Pong)
         /// Received an error.
         case error(any Error)
@@ -266,7 +311,9 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
     // `requestDidFinish` fires, guaranteeing it's always the last event received for a `WebSocketRequest`.
     private let streamCompletionGroup = DispatchGroup()
 
+    /// `URLRequestConvertible` used to create the instance's `URLRequest`s.
     public let convertible: any URLRequestConvertible
+    /// `Configuration` used by the instance.
     public let configuration: Configuration
 
     init(id: UUID = UUID(),
@@ -291,14 +338,43 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
     }
 
     override func task(for request: URLRequest, using session: URLSession) -> URLSessionTask {
-        var request = request
-        if !configuration.protocols.isEmpty {
-            request.headers.update(.websocketProtocol(configuration.protocols.joined(separator: ", ")))
-        }
-        let task = session.webSocketTask(with: request)
+        let task = session.webSocketTask(with: requestingProtocols(request))
         task.maximumMessageSize = configuration.maximumMessageSize
 
         return task
+    }
+
+    /// cURL representation of the instance's WebSocket handshake, including any requested subprotocols.
+    ///
+    /// - Note: The description uses a `ws` or `wss` URL, which requires a curl with WebSocket support: 7.86 or later,
+    ///         built with WebSockets enabled, which is the default from 8.11.
+    ///
+    /// - Returns: The cURL equivalent of the instance.
+    override public func cURLDescription() -> String {
+        super.cURLDescription()
+    }
+
+    override func cURLRequest(for request: URLRequest) -> URLRequest {
+        var request = requestingProtocols(request)
+        // curl only performs the WebSocket handshake for `ws` and `wss` URLs.
+        if let url = request.url, var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            switch components.scheme?.lowercased() {
+            case "http": components.scheme = "ws"
+            case "https": components.scheme = "wss"
+            default: break
+            }
+            request.url = components.url ?? url
+        }
+
+        return request
+    }
+
+    private func requestingProtocols(_ request: URLRequest) -> URLRequest {
+        guard !configuration.protocols.isEmpty else { return request }
+
+        var request = request
+        request.headers.update(.websocketProtocol(configuration.protocols.joined(separator: ", ")))
+        return request
     }
 
     override func cleanup() {
@@ -365,7 +441,7 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
     ///   - closeCode: `URLSessionWebSocketTask.CloseCode` to send.
     ///   - reason:    Reason to send, if any. `nil` by default.
     ///
-    /// - Returns: The instance.
+    /// - Returns:   The instance.
     @discardableResult
     public func close(sending closeCode: URLSessionWebSocketTask.CloseCode, reason: String? = nil) -> Self {
         let closeCode = closeCode.isSendable ? closeCode : .normalClosure
@@ -470,6 +546,11 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         return self
     }
 
+    /// Cancels the instance without sending a close code, so no `.disconnected` event is produced. Messages which
+    /// haven't been handed to the socket, and all pending or inflight pings, complete with `.lost`. Use
+    /// `close(sending:reason:)` to send a close frame.
+    ///
+    /// - Returns: The instance.
     @discardableResult
     override public func cancel() -> Self {
         cancelAutomaticPing()
@@ -659,6 +740,35 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
                 listen(to: socket)
             }
         }
+    }
+
+    // MARK: - Unsupported Request APIs
+
+    /// Unavailable, as `URLSessionWebSocketTask` doesn't report download progress for received messages.
+    @available(*, unavailable, message: "WebSocketRequest doesn't report download progress.")
+    @preconcurrency
+    @discardableResult
+    override public func downloadProgress(queue: DispatchQueue = .main, closure: @escaping ProgressHandler) -> Self {
+        // Still reachable through a `Request` reference, so keep the inherited behavior.
+        super.downloadProgress(queue: queue, closure: closure)
+    }
+
+    /// Unavailable, as `URLSessionWebSocketTask` doesn't report upload progress for sent messages.
+    @available(*, unavailable, message: "WebSocketRequest doesn't report upload progress.")
+    @preconcurrency
+    @discardableResult
+    override public func uploadProgress(queue: DispatchQueue = .main, closure: @escaping ProgressHandler) -> Self {
+        // Still reachable through a `Request` reference, so keep the inherited behavior.
+        super.uploadProgress(queue: queue, closure: closure)
+    }
+
+    /// Unavailable, as `URLSession` doesn't cache WebSocket handshake responses, so the handler is never called.
+    @available(*, unavailable, message: "WebSocketRequest responses aren't cached.")
+    @preconcurrency
+    @discardableResult
+    override public func cacheResponse(using handler: any CachedResponseHandler) -> Self {
+        // Still reachable through a `Request` reference, so keep the inherited behavior.
+        super.cacheResponse(using: handler)
     }
 
     // MARK: - Sending Pings
@@ -867,6 +977,8 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
 
     // MARK: - Sending Messages
 
+    /// Error produced when sending a message fails. `EncoderFailure` is the type of error produced by the encoder, if
+    /// any.
     public enum SendError<EncoderFailure>: Error where EncoderFailure: Error {
         /// Attempted to send while the request wasn't `.resumed`, or was finishing or finished. The associated state is
         /// the state at the time of sending. Message was dropped.
@@ -880,6 +992,7 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         /// socket's result.
         case lost
 
+        /// The associated `Request.State` if the error is `.state`, otherwise `nil`.
         public var failedState: Request.State? {
             guard case let .state(state) = self else { return nil }
 
@@ -895,60 +1008,182 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         case invalidUTF8(Data)
     }
 
+    /// Sends `data` as a binary message, throwing on failure.
+    ///
+    /// See `send(_:using:queue:completionHandler:)` for details on when sends are held, fail, or are lost.
+    ///
+    /// - Note: Cancelling the calling `Task` before the message has been handed to the socket prevents it from being
+    ///         sent and throws `.lost`. Once handed to the socket, the send completes normally.
+    ///
+    /// - Parameter data: `Data` to send.
+    ///
+    /// - Throws:         `.state` if the instance couldn't accept the message, `.lost` if the message wasn't handed to
+    ///                   the socket, or `.socket` if the socket failed to send it.
     public func send(_ data: Data) async throws(SendError<Never>) {
         try await send(data).get()
     }
 
+    /// Sends `data` as a binary message, returning the result.
+    ///
+    /// See `send(_:using:queue:completionHandler:)` for details on when sends are held, fail, or are lost.
+    ///
+    /// - Note: Cancelling the calling `Task` before the message has been handed to the socket prevents it from being
+    ///         sent and returns `.lost`. Once handed to the socket, the send completes normally.
+    ///
+    /// - Parameter data: `Data` to send.
+    ///
+    /// - Returns:        The `Result` of the send.
     public func send(_ data: Data) async -> Result<Void, SendError<Never>> {
         await send(.data(data))
     }
 
+    /// Sends `data` as a binary message, calling `completionHandler` with the result.
+    ///
+    /// See `send(_:using:queue:completionHandler:)` for details on when sends are held, fail, or are lost.
+    ///
+    /// - Parameters:
+    ///   - data:              `Data` to send.
+    ///   - queue:             `DispatchQueue` on which to call `completionHandler`. `.main` by default.
+    ///   - completionHandler: Closure called with the result of the send.
     public func send(_ data: Data,
                      queue: DispatchQueue = .main,
                      completionHandler: @escaping @Sendable (_ result: Result<Void, SendError<Never>>) -> Void) {
         send(.data(data), queue: queue, completionHandler: completionHandler)
     }
 
+    /// Sends `string` as a text message, throwing on failure.
+    ///
+    /// See `send(_:using:queue:completionHandler:)` for details on when sends are held, fail, or are lost.
+    ///
+    /// - Note: Cancelling the calling `Task` before the message has been handed to the socket prevents it from being
+    ///         sent and throws `.lost`. Once handed to the socket, the send completes normally.
+    ///
+    /// - Parameter string: `String` to send.
+    ///
+    /// - Throws:           `.state` if the instance couldn't accept the message, `.lost` if the message wasn't handed
+    ///                     to the socket, or `.socket` if the socket failed to send it.
     public func send(_ string: String) async throws(SendError<Never>) {
         try await send(string).get()
     }
 
+    /// Sends `string` as a text message, returning the result.
+    ///
+    /// See `send(_:using:queue:completionHandler:)` for details on when sends are held, fail, or are lost.
+    ///
+    /// - Note: Cancelling the calling `Task` before the message has been handed to the socket prevents it from being
+    ///         sent and returns `.lost`. Once handed to the socket, the send completes normally.
+    ///
+    /// - Parameter string: `String` to send.
+    ///
+    /// - Returns:          The `Result` of the send.
     public func send(_ string: String) async -> Result<Void, SendError<Never>> {
         await send(.string(string))
     }
 
+    /// Sends `string` as a text message, calling `completionHandler` with the result.
+    ///
+    /// See `send(_:using:queue:completionHandler:)` for details on when sends are held, fail, or are lost.
+    ///
+    /// - Parameters:
+    ///   - string:            `String` to send.
+    ///   - queue:             `DispatchQueue` on which to call `completionHandler`. `.main` by default.
+    ///   - completionHandler: Closure called with the result of the send.
     public func send(_ string: String,
                      queue: DispatchQueue = .main,
                      completionHandler: @escaping @Sendable (_ result: Result<Void, SendError<Never>>) -> Void) {
         send(.string(string), queue: queue, completionHandler: completionHandler)
     }
 
+    /// Sends `message`, throwing on failure.
+    ///
+    /// See `send(_:using:queue:completionHandler:)` for details on when sends are held, fail, or are lost.
+    ///
+    /// - Note: Cancelling the calling `Task` before the message has been handed to the socket prevents it from being
+    ///         sent and throws `.lost`. Once handed to the socket, the send completes normally.
+    ///
+    /// - Parameter message: `URLSessionWebSocketTask.Message` to send.
+    ///
+    /// - Throws:            `.state` if the instance couldn't accept the message, `.lost` if the message wasn't handed
+    ///                      to the socket, or `.socket` if the socket failed to send it.
     public func send(_ message: URLSessionWebSocketTask.Message) async throws(SendError<Never>) {
         try await send(message).get()
     }
 
+    /// Sends `message`, returning the result.
+    ///
+    /// See `send(_:using:queue:completionHandler:)` for details on when sends are held, fail, or are lost.
+    ///
+    /// - Note: Cancelling the calling `Task` before the message has been handed to the socket prevents it from being
+    ///         sent and returns `.lost`. Once handed to the socket, the send completes normally.
+    ///
+    /// - Parameter message: `URLSessionWebSocketTask.Message` to send.
+    ///
+    /// - Returns:           The `Result` of the send.
     public func send(_ message: URLSessionWebSocketTask.Message) async -> Result<Void, SendError<Never>> {
         await _send { id, queue, completionHandler in
             send(id: id, message, queue: queue, completionHandler: completionHandler)
         }
     }
 
+    /// Sends `message`, calling `completionHandler` with the result.
+    ///
+    /// See `send(_:using:queue:completionHandler:)` for details on when sends are held, fail, or are lost.
+    ///
+    /// - Parameters:
+    ///   - message:           `URLSessionWebSocketTask.Message` to send.
+    ///   - queue:             `DispatchQueue` on which to call `completionHandler`. `.main` by default.
+    ///   - completionHandler: Closure called with the result of the send.
     public func send(_ message: URLSessionWebSocketTask.Message,
                      queue: DispatchQueue = .main,
                      completionHandler: @escaping @Sendable (_ result: Result<Void, SendError<Never>>) -> Void) {
         send(id: UUID(), message, queue: queue, completionHandler: completionHandler)
     }
 
+    /// Sends `value`, encoded using `encoder` and sent as a binary message, throwing on failure.
+    ///
+    /// See `send(_:using:queue:completionHandler:)` for details on when sends are held, fail, or are lost.
+    ///
+    /// - Note: Cancelling the calling `Task` before the message has been handed to the socket prevents it from being
+    ///         sent and throws `.lost`. Once handed to the socket, the send completes normally.
+    ///
+    /// - Parameters:
+    ///   - value:   `Encodable` value to send.
+    ///   - encoder: `DataEncoder` used to encode `value`. `JSONEncoder()` by default.
+    ///
+    /// - Throws:    `.state` if the instance couldn't accept the value, `.encoder` if encoding it failed, `.lost` if
+    ///              the message wasn't handed to the socket, or `.socket` if the socket failed to send it.
     public func send<Value: Encodable & Sendable>(_ value: Value,
                                                   using encoder: some DataEncoder = JSONEncoder()) async throws(SendError<EncodingError>) {
         try await send(value, using: encoder).get()
     }
 
+    /// Sends `value`, encoded using `encoder` and sent as a binary message, returning the result.
+    ///
+    /// See `send(_:using:queue:completionHandler:)` for details on when sends are held, fail, or are lost.
+    ///
+    /// - Note: Cancelling the calling `Task` before the message has been handed to the socket prevents it from being
+    ///         sent and returns `.lost`. Once handed to the socket, the send completes normally.
+    ///
+    /// - Parameters:
+    ///   - value:   `Encodable` value to send.
+    ///   - encoder: `DataEncoder` used to encode `value`. `JSONEncoder()` by default.
+    ///
+    /// - Returns:   The `Result` of the send.
     public func send<Value: Encodable & Sendable>(_ value: Value,
                                                   using encoder: some DataEncoder = JSONEncoder()) async -> Result<Void, SendError<EncodingError>> {
         await send(value, using: EncodableWebSocketMessageEncoder(encoder: encoder))
     }
 
+    /// Sends `value`, encoded using `encoder` and sent as a binary message, calling `completionHandler` with the
+    /// result.
+    ///
+    /// See `send(_:using:queue:completionHandler:)` for details on when sends are held, fail, or are lost.
+    ///
+    /// - Parameters:
+    ///   - value:             `Encodable` value to send.
+    ///   - encoder:           `DataEncoder` used to encode `value`. `JSONEncoder()` by default.
+    ///   - queue:             `DispatchQueue` on which to call `completionHandler`. `.main` by default.
+    ///   - completionHandler: Closure called with the result of the send.
     public func send<Value: Encodable & Sendable>(_ value: Value,
                                                   using encoder: some DataEncoder = JSONEncoder(),
                                                   queue: DispatchQueue = .main,
@@ -956,6 +1191,19 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         send(value, using: EncodableWebSocketMessageEncoder(encoder: encoder), queue: queue, completionHandler: completionHandler)
     }
 
+    /// Sends `value`, encoded using `encoder` on the instance's `serializationQueue`, throwing on failure.
+    ///
+    /// See `send(_:using:queue:completionHandler:)` for details on when sends are held, fail, or are lost.
+    ///
+    /// - Note: Cancelling the calling `Task` before the message has been handed to the socket prevents it from being
+    ///         sent and throws `.lost`. Once handed to the socket, the send completes normally.
+    ///
+    /// - Parameters:
+    ///   - value:   Value to send.
+    ///   - encoder: `WebSocketMessageEncoder` used to encode `value`.
+    ///
+    /// - Throws:    `.state` if the instance couldn't accept the value, `.encoder` if encoding it failed, `.lost` if
+    ///              the message wasn't handed to the socket, or `.socket` if the socket failed to send it.
     public func send<Value, MessageEncoder>(_ value: Value,
                                             using encoder: MessageEncoder) async throws(SendError<MessageEncoder.Failure>)
         where MessageEncoder: WebSocketMessageEncoder, MessageEncoder.Input == Value {
@@ -966,6 +1214,12 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
     ///
     /// - Note: Cancelling the calling `Task` before the message has been handed to the socket prevents it from being sent
     ///         and returns `.lost`. Once handed to the socket, the send completes normally.
+    ///
+    /// - Parameters:
+    ///   - value:   Value to send.
+    ///   - encoder: `WebSocketMessageEncoder` used to encode `value`.
+    ///
+    /// - Returns:   The `Result` of the send.
     public func send<Value, MessageEncoder>(_ value: Value,
                                             using encoder: MessageEncoder) async -> Result<Void, SendError<MessageEncoder.Failure>>
         where MessageEncoder: WebSocketMessageEncoder, MessageEncoder.Input == Value {
@@ -1192,6 +1446,22 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         case unknownMessage(description: String)
     }
 
+    /// Adds a handler which receives `Event`s for messages decoded using `serializer`. Messages are decoded on the
+    /// instance's `serializationQueue`, and decoding failures are delivered as `.decoderFailed` events without ending
+    /// the stream.
+    ///
+    /// Adding a handler may automatically resume the instance, depending on `shouldAutomaticallyResume` and the
+    /// `Session`'s `startRequestsImmediately`.
+    ///
+    /// The final `.completed` event is always the last event delivered, after every accepted send has completed. A
+    /// handler added after the instance has finished only receives `.completed`.
+    ///
+    /// - Parameters:
+    ///   - serializer: `WebSocketMessageDecoder` used to decode received messages.
+    ///   - queue:      `DispatchQueue` on which `handler` is called. `.main` by default.
+    ///   - handler:    Closure called with each `Event`.
+    ///
+    /// - Returns:      The instance.
     @discardableResult
     public func streamSerializer<Serializer>(
         _ serializer: Serializer,
@@ -1225,6 +1495,16 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         }
     }
 
+    /// Adds a handler which receives `Event`s for messages decoded as `Decodable` values using `decoder`. See
+    /// `streamSerializer(_:on:handler:)` for details.
+    ///
+    /// - Parameters:
+    ///   - type:    `Decodable` type to decode from received messages. Inferred from `handler` by default.
+    ///   - decoder: `DataDecoder` used to decode messages. `JSONDecoder()` by default.
+    ///   - queue:   `DispatchQueue` on which `handler` is called. `.main` by default.
+    ///   - handler: Closure called with each `Event`.
+    ///
+    /// - Returns:   The instance.
     @discardableResult
     public func streamDecodableEvents<Value>(
         _ type: Value.Type = Value.self,
@@ -1235,6 +1515,17 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         streamSerializer(DecodableWebSocketMessageDecoder<Value, _>(decoder: decoder), on: queue, handler: handler)
     }
 
+    /// Adds a handler which receives `Decodable` values decoded from received messages using `decoder`. Messages which
+    /// fail to decode are dropped. Use `streamDecodableEvents(_:using:on:handler:)` to receive decoding failures and
+    /// other events.
+    ///
+    /// - Parameters:
+    ///   - type:    `Decodable` type to decode from received messages. Inferred from `handler` by default.
+    ///   - decoder: `DataDecoder` used to decode messages. `JSONDecoder()` by default.
+    ///   - queue:   `DispatchQueue` on which `handler` is called. `.main` by default.
+    ///   - handler: Closure called with each decoded value.
+    ///
+    /// - Returns:   The instance.
     @discardableResult
     public func streamDecodable<Value>(
         _ type: Value.Type = Value.self,
@@ -1247,6 +1538,14 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         }
     }
 
+    /// Adds a handler which receives `Event`s for received `URLSessionWebSocketTask.Message`s, without decoding them.
+    /// See `streamSerializer(_:on:handler:)` for details.
+    ///
+    /// - Parameters:
+    ///   - queue:   `DispatchQueue` on which `handler` is called. `.main` by default.
+    ///   - handler: Closure called with each `Event`.
+    ///
+    /// - Returns:   The instance.
     @discardableResult
     public func streamMessageEvents(
         on queue: DispatchQueue = .main,
@@ -1273,6 +1572,14 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         }
     }
 
+    /// Adds a handler which receives each `URLSessionWebSocketTask.Message` received, without decoding it. Use
+    /// `streamMessageEvents(on:handler:)` to receive other events.
+    ///
+    /// - Parameters:
+    ///   - queue:   `DispatchQueue` on which `handler` is called. `.main` by default.
+    ///   - handler: Closure called with each message.
+    ///
+    /// - Returns:   The instance.
     @discardableResult
     public func streamMessages(
         on queue: DispatchQueue = .main,
@@ -1333,8 +1640,19 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
 
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
 extension WebSocketRequest {
+    /// `StreamOf` of `WebSocketRequest.Event`s.
     public typealias EventStreamOf<Success, Failure: Error> = StreamOf<WebSocketRequest.Event<Success, Failure>>
 
+    /// Creates a stream of `Event`s for received `URLSessionWebSocketTask.Message`s from the underlying
+    /// `WebSocketRequest`. The stream finishes after the `.completed` event.
+    ///
+    /// - Parameters:
+    ///   - shouldAutomaticallyCancel: `Bool` indicating whether the underlying `WebSocketRequest` should be cancelled
+    ///                                when observation of the stream stops. `true` by default.
+    ///   - bufferingPolicy:           `BufferingPolicy` that determines the stream's buffering behavior. `.unbounded`
+    ///                                by default.
+    ///
+    /// - Returns:                     The `EventStreamOf`.
     public func streamingMessageEvents(
         automaticallyCancelling shouldAutomaticallyCancel: Bool = true,
         bufferingPolicy: EventStreamOf<URLSessionWebSocketTask.Message, Never>.BufferingPolicy = .unbounded
@@ -1346,6 +1664,16 @@ extension WebSocketRequest {
         }
     }
 
+    /// Creates a stream of the `URLSessionWebSocketTask.Message`s received by the underlying `WebSocketRequest`. The
+    /// stream finishes when the instance completes.
+    ///
+    /// - Parameters:
+    ///   - shouldAutomaticallyCancel: `Bool` indicating whether the underlying `WebSocketRequest` should be cancelled
+    ///                                when observation of the stream stops. `true` by default.
+    ///   - bufferingPolicy:           `BufferingPolicy` that determines the stream's buffering behavior. `.unbounded`
+    ///                                by default.
+    ///
+    /// - Returns:                     The `StreamOf` of messages.
     public func streamingMessages(
         automaticallyCancelling shouldAutomaticallyCancel: Bool = true,
         bufferingPolicy: StreamOf<URLSessionWebSocketTask.Message>.BufferingPolicy = .unbounded
@@ -1357,6 +1685,19 @@ extension WebSocketRequest {
         }
     }
 
+    /// Creates a stream of `Event`s for messages decoded as `Decodable` values using `decoder` from the underlying
+    /// `WebSocketRequest`. Decoding failures are delivered as `.decoderFailed` events. The stream finishes after the
+    /// `.completed` event.
+    ///
+    /// - Parameters:
+    ///   - type:                      `Decodable` type to decode from received messages. Inferred by default.
+    ///   - shouldAutomaticallyCancel: `Bool` indicating whether the underlying `WebSocketRequest` should be cancelled
+    ///                                when observation of the stream stops. `true` by default.
+    ///   - decoder:                   `DataDecoder` used to decode messages. `JSONDecoder()` by default.
+    ///   - bufferingPolicy:           `BufferingPolicy` that determines the stream's buffering behavior. `.unbounded`
+    ///                                by default.
+    ///
+    /// - Returns:                     The `EventStreamOf`.
     public func streamingDecodableEvents<Value: Decodable & Sendable>(
         _ type: Value.Type = Value.self,
         automaticallyCancelling shouldAutomaticallyCancel: Bool = true,
@@ -1373,6 +1714,18 @@ extension WebSocketRequest {
         }
     }
 
+    /// Creates a stream of `Decodable` values decoded from the messages received by the underlying `WebSocketRequest`
+    /// using `decoder`. Messages which fail to decode are dropped. The stream finishes when the instance completes.
+    ///
+    /// - Parameters:
+    ///   - type:                      `Decodable` type to decode from received messages. Inferred by default.
+    ///   - shouldAutomaticallyCancel: `Bool` indicating whether the underlying `WebSocketRequest` should be cancelled
+    ///                                when observation of the stream stops. `true` by default.
+    ///   - decoder:                   `DataDecoder` used to decode messages. `JSONDecoder()` by default.
+    ///   - bufferingPolicy:           `BufferingPolicy` that determines the stream's buffering behavior. `.unbounded`
+    ///                                by default.
+    ///
+    /// - Returns:                     The `StreamOf` of values.
     public func streamingDecodable<Value: Decodable & Sendable>(
         _ type: Value.Type = Value.self,
         automaticallyCancelling shouldAutomaticallyCancel: Bool = true,
@@ -1419,16 +1772,32 @@ extension WebSocketRequest {
     }
 }
 
+/// Type which decodes received `URLSessionWebSocketTask.Message`s into `Output` values.
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
 public protocol WebSocketMessageDecoder<Output, Failure>: Sendable {
+    /// Type produced by decoding a message.
     associatedtype Output: Sendable
+    /// Error produced when decoding a message fails.
     associatedtype Failure: Error
 
+    /// Decodes `message` into an `Output`.
+    ///
+    /// - Parameter message: `URLSessionWebSocketTask.Message` to decode.
+    ///
+    /// - Returns:           The decoded `Output`.
+    /// - Throws:            `Failure` if decoding fails.
     func decode(_ message: URLSessionWebSocketTask.Message) throws(Failure) -> Output
 }
 
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
 extension WebSocketMessageDecoder {
+    /// Creates a `JSONWebSocketMessageDecoder` which decodes messages as `Value` using `decoder`.
+    ///
+    /// - Parameters:
+    ///   - decoding: `Decodable` type to decode from messages. Inferred by default.
+    ///   - decoder:  `JSONDecoder` used to decode messages. `JSONDecoder()` by default.
+    ///
+    /// - Returns:    The `JSONWebSocketMessageDecoder`.
     public static func json<Value>(
         decoding _: Value.Type = Value.self,
         using decoder: JSONDecoder = JSONDecoder()
@@ -1439,17 +1808,26 @@ extension WebSocketMessageDecoder {
 
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
 extension WebSocketMessageDecoder where Self == PassthroughWebSocketMessageDecoder {
+    /// A `PassthroughWebSocketMessageDecoder`, which returns messages without decoding them.
     public static var passthrough: PassthroughWebSocketMessageDecoder {
         PassthroughWebSocketMessageDecoder()
     }
 }
 
+/// `WebSocketMessageDecoder` which returns messages without decoding them.
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
 public struct PassthroughWebSocketMessageDecoder: WebSocketMessageDecoder {
+    /// Never fails, as messages aren't decoded.
     public typealias Failure = Never
 
+    /// Creates an instance.
     public init() {}
 
+    /// Returns `message` unchanged.
+    ///
+    /// - Parameter message: `URLSessionWebSocketTask.Message` to return.
+    ///
+    /// - Returns:           `message`.
     public func decode(_ message: URLSessionWebSocketTask.Message) -> URLSessionWebSocketTask.Message {
         message
     }
@@ -1458,14 +1836,26 @@ public struct PassthroughWebSocketMessageDecoder: WebSocketMessageDecoder {
 /// `WebSocketMessageDecoder` which decodes `Decodable` values from messages using a `DataDecoder`.
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
 public struct DecodableWebSocketMessageDecoder<Value: Decodable & Sendable, Decoder: DataDecoder>: WebSocketMessageDecoder {
+    /// Error produced when decoding fails.
     public typealias Error = WebSocketRequest.DecodingError
 
+    /// `DataDecoder` used to decode values.
     public let decoder: Decoder
 
+    /// Creates an instance.
+    ///
+    /// - Parameter decoder: `DataDecoder` used to decode values.
     public init(decoder: Decoder) {
         self.decoder = decoder
     }
 
+    /// Decodes a `Value` from `message`. `.data` messages are decoded directly, and `.string` messages from their UTF-8
+    /// data.
+    ///
+    /// - Parameter message: `URLSessionWebSocketTask.Message` to decode.
+    ///
+    /// - Returns:           The decoded `Value`.
+    /// - Throws:            `.decoding` if `decoder` fails, or `.unknownMessage` for any other type of message.
     public func decode(_ message: URLSessionWebSocketTask.Message) throws(Error) -> Value {
         let data: Data
         switch message {
@@ -1489,16 +1879,33 @@ public struct DecodableWebSocketMessageDecoder<Value: Decodable & Sendable, Deco
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
 public typealias JSONWebSocketMessageDecoder<Value: Decodable & Sendable> = DecodableWebSocketMessageDecoder<Value, JSONDecoder>
 
+/// Type which encodes `Input` values into `URLSessionWebSocketTask.Message`s to be sent.
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
 public protocol WebSocketMessageEncoder<Input, Failure>: Sendable {
+    /// Type encoded into a message.
     associatedtype Input: Sendable
+    /// Error produced when encoding a value fails.
     associatedtype Failure: Error
 
+    /// Encodes `input` into a `URLSessionWebSocketTask.Message`.
+    ///
+    /// - Parameter input: `Input` to encode.
+    ///
+    /// - Returns:         The encoded `URLSessionWebSocketTask.Message`.
+    /// - Throws:          `Failure` if encoding fails.
     func encode(_ input: Input) throws(Failure) -> URLSessionWebSocketTask.Message
 }
 
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
 extension WebSocketMessageEncoder {
+    /// Creates a `JSONWebSocketMessageEncoder` which encodes `Value`s using `encoder`.
+    ///
+    /// - Parameters:
+    ///   - encoding:    `Encodable` type to encode into messages. Inferred by default.
+    ///   - encoder:     `JSONEncoder` used to encode values. `JSONEncoder()` by default.
+    ///   - messageType: `WebSocketMessageType` to send encoded values as. `.data` by default.
+    ///
+    /// - Returns:       The `JSONWebSocketMessageEncoder`.
     public static func json<Value>(
         encoding _: Value.Type = Value.self,
         using encoder: JSONEncoder = JSONEncoder(),
@@ -1510,6 +1917,7 @@ extension WebSocketMessageEncoder {
 
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
 extension WebSocketMessageEncoder where Self == PassthroughWebSocketMessageEncoder {
+    /// A `PassthroughWebSocketMessageEncoder`, which sends messages without encoding them.
     public static var passthrough: PassthroughWebSocketMessageEncoder {
         PassthroughWebSocketMessageEncoder()
     }
@@ -1526,10 +1934,14 @@ public enum WebSocketMessageType: Sendable {
 /// `WebSocketMessageEncoder` which encodes `Encodable` values into messages using a `DataEncoder`.
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
 public struct EncodableWebSocketMessageEncoder<Value: Encodable & Sendable, Encoder: DataEncoder>: WebSocketMessageEncoder {
+    /// Error produced when encoding fails.
     public typealias Error = WebSocketRequest.EncodingError
+    /// Type of message to send encoded values as.
     public typealias MessageType = WebSocketMessageType
 
+    /// `DataEncoder` used to encode values.
     public let encoder: Encoder
+    /// `MessageType` encoded values are sent as.
     public let messageType: MessageType
 
     /// Creates an instance.
@@ -1542,6 +1954,13 @@ public struct EncodableWebSocketMessageEncoder<Value: Encodable & Sendable, Enco
         self.messageType = messageType
     }
 
+    /// Encodes `input` using `encoder`, producing a message of `messageType`.
+    ///
+    /// - Parameter input: Value to encode.
+    ///
+    /// - Returns:         The encoded `URLSessionWebSocketTask.Message`.
+    /// - Throws:          `.encoding` if `encoder` fails, or `.invalidUTF8` if `messageType` is `.string` and the
+    ///                    encoded data isn't valid UTF-8.
     public func encode(_ input: Value) throws(Error) -> URLSessionWebSocketTask.Message {
         let data: Data
         do {
@@ -1576,16 +1995,30 @@ extension String {
     }
 }
 
+/// `WebSocketMessageEncoder` which sends messages without encoding them.
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
 public struct PassthroughWebSocketMessageEncoder: WebSocketMessageEncoder {
+    /// Creates an instance.
     public init() {}
 
+    /// Returns `input` unchanged.
+    ///
+    /// - Parameter input: `URLSessionWebSocketTask.Message` to return.
+    ///
+    /// - Returns:         `input`.
     public func encode(_ input: URLSessionWebSocketTask.Message) -> URLSessionWebSocketTask.Message {
         input
     }
 }
 
+/// Any type which can encode `Encodable` values into `Data`.
 public protocol DataEncoder: Sendable {
+    /// Encodes `value` into `Data`.
+    ///
+    /// - Parameter value: `Encodable` value to encode.
+    ///
+    /// - Returns:         The encoded `Data`.
+    /// - Throws:          Any error that occurs during encoding.
     func encode<Value>(_ value: Value) throws -> Data where Value: Encodable
 }
 

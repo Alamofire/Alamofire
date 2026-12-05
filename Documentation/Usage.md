@@ -47,6 +47,11 @@
     - [Streaming `String`s](#streaming-strings)
     - [Streaming `Decodable` Values](#streaming-decodable-values)
     - [Producing an `InputStream`](#producing-an-inputstream)
+  + [WebSocket Requests](#websocket-requests)
+    - [Creating a `WebSocketRequest`](#creating-a-websocketrequest)
+    - [Receiving Messages](#receiving-messages)
+    - [Sending Messages](#sending-messages)
+    - [Closing and Cancelling](#closing-and-cancelling)
   + [Statistical Metrics](#statistical-metrics)
     - [`URLSessionTaskMetrics`](#urlsessiontaskmetrics)
   + [cURL Command Output](#curl-command-output)
@@ -1045,6 +1050,122 @@ AF.streamRequest(...).responseStream { stream in
     stream.cancel()
 }
 ```
+
+### WebSocket Requests
+
+`WebSocketRequest` provides a way to send and receive messages over a [WebSocket](https://developer.apple.com/documentation/foundation/urlsessionwebsockettask) connection. Like other Alamofire `Request`s, it's created from a `Session` and supports `RequestInterceptor`s, `EventMonitor`s, and the other features common to all `Request`s. `WebSocketRequest` is available on Apple platforms only, starting with macOS 13, iOS 16, tvOS 16, and watchOS 9.
+
+> Due to `URLSession` limitations, some Alamofire features don't work with `WebSocketRequest`. Upload and download progress aren't reported and responses aren't cached, so `uploadProgress`, `downloadProgress`, and `cacheResponse(using:)` are unavailable.
+
+#### Creating a `WebSocketRequest`
+
+Use `AF.webSocketRequest` to create a `WebSocketRequest`. The request connects as soon as it's resumed, which happens automatically once a handler is added, unless `startRequestsImmediately` is disabled on the `Session`. Otherwise, call `resume()`.
+
+```swift
+let socket = AF.webSocketRequest(to: "wss://example.com/socket")
+```
+
+A `WebSocketRequest.Configuration` can be provided to request subprotocols or to send automatic pings, among other options.
+
+```swift
+let socket = AF.webSocketRequest(to: "wss://example.com/socket", configuration: .protocols(["chat"]))
+```
+
+#### Receiving Messages
+
+Messages can be received by adding a handler. `streamMessages` calls its handler with each `URLSessionWebSocketTask.Message` received, which is either a `.string` or `.data` value.
+
+```swift
+AF.webSocketRequest(to: "wss://example.com/socket").streamMessages { message in
+    switch message {
+    case let .string(string):
+        print(string)
+    case let .data(data):
+        print(data)
+    @unknown default:
+        break
+    }
+}
+```
+
+`streamMessageEvents` additionally reports when the socket connects, disconnects, and completes, using `WebSocketRequest.Event`s.
+
+```swift
+socket.streamMessageEvents { event in
+    switch event.kind {
+    case let .connected(`protocol`):
+        print(`protocol` ?? "No subprotocol")
+    case let .receivedMessage(message):
+        print(message)
+    case let .disconnected(closeCode, reason):
+        print(closeCode, reason as Any)
+    case let .completed(completion):
+        print(completion)
+    case .decoderFailed:
+        break // Never produced when not decoding.
+    }
+}
+```
+
+Messages can also be received asynchronously using `streamingMessages()`, which returns an `AsyncSequence` that finishes when the request completes. By default, the request is cancelled if you stop iterating.
+
+```swift
+for await message in socket.streamingMessages() {
+    print(message)
+}
+```
+
+Incoming messages can be decoded into any `Decodable` and `Sendable` type, like the `ChatMessage` type used below, using `streamDecodable` or `streamingDecodable`. `JSONDecoder` is used by default. Messages which fail to decode are dropped. Use `streamDecodableEvents` or `streamingDecodableEvents` to receive decoding failures.
+
+```swift
+socket.streamDecodable(ChatMessage.self) { message in
+    print(message.text)
+}
+
+for await message in socket.streamingDecodable(ChatMessage.self) {
+    print(message.text)
+}
+```
+
+#### Sending Messages
+
+`String` and `Data` values can be sent as text and binary messages, respectively, as can any `Encodable` value, which is encoded using `JSONEncoder` by default. Messages are sent in the order `send` is called, and messages sent before the socket has connected are held until it does. Sending fails if the request hasn't been resumed, so add a handler, or call `resume()`, before sending.
+
+```swift
+socket.send("Hello") { result in
+    switch result {
+    case .success:
+        print("Sent")
+    case let .failure(error):
+        print(error)
+    }
+}
+
+socket.send(ChatMessage(text: "Hello")) { result in
+    print(result)
+}
+```
+
+`send` is also available as an `async` method. Because it has both throwing and `Result`-returning overloads, call `get()` on the result to throw the failure.
+
+```swift
+do {
+    try await socket.send("Hello").get()
+    try await socket.send(ChatMessage(text: "Hello")).get()
+} catch {
+    print(error)
+}
+```
+
+#### Closing and Cancelling
+
+A `WebSocketRequest` should normally be closed by calling `close(sending:reason:)`, which sends a close code and optional reason to the server before cancelling the request. Calling `cancel()` instead cancels the request immediately, without sending a close code. In either case, messages which haven't yet been handed to the socket are lost.
+
+```swift
+socket.close(sending: .normalClosure, reason: "Done")
+```
+
+> To check that the connection is still alive, call `sendPing()`, or enable automatic pings using a `Configuration`. See the `WebSocketRequest` documentation for more advanced usage, including custom message encoders and decoders.
 
 ### Statistical Metrics
 

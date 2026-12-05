@@ -1087,7 +1087,7 @@ struct RequestCURLDescriptionTestCase {
 
         // Then
         #expect(components.value?[0..<3] == ["$", "curl", "-v"])
-        #expect(components.value?.contains("-X") == true)
+        #expect(components.value?.contains("-X") == false)
         #expect(components.last == "\"\(url)\"")
     }
 
@@ -1112,7 +1112,7 @@ struct RequestCURLDescriptionTestCase {
         // Then
         #expect(isMainThread.value)
         #expect(components.value?[0..<3] == ["$", "curl", "-v"])
-        #expect(components.value?.contains("-X") == true)
+        #expect(components.value?.contains("-X") == false)
         #expect(components.last == "\"\(url)\"")
     }
 
@@ -1137,7 +1137,7 @@ struct RequestCURLDescriptionTestCase {
 
         // Then
         #expect(components.value?[0..<3] == ["$", "curl", "-v"])
-        #expect(components.value?.contains("-X") == true)
+        #expect(components.value?.contains("-X") == false)
         #expect(components.last == "\"\(url)\"")
         #expect(components.value?.sorted() == syncComponents.value?.sorted())
     }
@@ -1165,7 +1165,7 @@ struct RequestCURLDescriptionTestCase {
 
         // Then
         #expect(components.value?[0..<3] == ["$", "curl", "-v"])
-        #expect(components.value?.contains("-X") == true)
+        #expect(components.value?.contains("-X") == false)
         #expect(components.last == "\"\(url)\"")
         #expect(components.value?.sorted() == secondComponents.value?.sorted())
     }
@@ -1212,13 +1212,35 @@ struct RequestCURLDescriptionTestCase {
 
         // Then
         #expect(components.value?[0..<3] == ["$", "curl", "-v"])
-        #expect(components.value?.contains("-X") == true)
+        #expect(components.value?.contains("-X") == false)
         #expect(components.last == "\"\(url)\"")
 
         let acceptLanguageCount = components.value?.count(where: { $0.contains("Accept-Language") })
         #expect(acceptLanguageCount == 1, "command should contain a single Accept-Language header")
 
         #expect(cURLDescription.value?.range(of: "-H \"Accept-Language: en-GB\"") != nil)
+    }
+
+    @Test
+    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+    func headRequestCURLDescriptionUsesHeadOption() async {
+        // Given
+        let url = Endpoint.method(.head).url
+        let expectation = Completion("request should complete")
+        let components = Capture<[String]?>()
+
+        // When
+        session.request(url, method: .head).cURLDescription {
+            components.value = cURLCommandComponents(from: $0)
+            expectation.complete()
+        }
+
+        await expectation.wait()
+
+        // Then
+        #expect(components.value?[0..<4] == ["$", "curl", "-v", "-I"])
+        #expect(components.value?.contains("-X") == false)
+        #expect(components.last == "\"\(url)\"")
     }
 
     @Test
@@ -1267,7 +1289,7 @@ struct RequestCURLDescriptionTestCase {
 
         // Then
         #expect(components.value?[0..<3] == ["$", "curl", "-v"])
-        #expect(components.value?[3..<5] == ["-X", "POST"])
+        #expect(components.value?.contains("-X") == false)
 
         #expect(cURLDescription.value?.range(of: "-H \"Content-Type: application/json\"") != nil)
         #expect(cURLDescription.value?.range(of: "-d \"{") != nil)
