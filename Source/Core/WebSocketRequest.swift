@@ -401,6 +401,8 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         /// Total weight of the messages delivered to the handler which haven't been consumed. Only counted with a
         /// `BufferLimit`.
         var bufferLevel = 0
+        /// Whether the handler is removed once it's been delivered a message, so later messages are left for others.
+        var receivesOneMessage = false
     }
 
     struct SocketMutableState {
@@ -409,7 +411,11 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         /// Most recently assigned `MessageID`. Preserved by `resetReturningPendingWork()`, so IDs are never reused.
         var lastMessageID: MessageID = 0
         var handlers: [Handler] = []
-        /// Socket whose receive loop is paused because a handler reached the `BufferLimit`'s high watermark.
+        /// Message received while no handlers were added, held for the next handler added. Receiving is paused while
+        /// it's held, so later messages wait in the connection rather than being dropped.
+        var parkedMessage: URLSessionWebSocketTask.Message?
+        /// Socket whose receive loop is paused because a handler reached the `BufferLimit`'s high watermark, or a message
+        /// is parked.
         var pausedReceiveSocket: URLSessionWebSocketTask?
         /// Whether the current `URLSessionWebSocketTask` has connected and not yet disconnected.
         var isConnected = false
@@ -844,13 +850,32 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         }
     }
 
+    /// Delivers `message` to every handler, counting its weight toward their buffer levels, then removes the handlers
+    /// which only receive one message. Must be called while holding the `socketMutableState` lock.
+    private func deliver(_ message: URLSessionWebSocketTask.Message,
+                         weight: Int,
+                         _ socketMutableState: inout SocketMutableState) {
+        if weight > 0 {
+            for index in socketMutableState.handlers.indices {
+                socketMutableState.handlers[index].bufferLevel += weight
+            }
+        }
+        deliver(.receivedMessage(message, weight: weight), to: socketMutableState.handlers)
+        // Checked first, as `deliver` shares the array's storage, so mutating it, even without removing, copies it.
+        if socketMutableState.handlers.contains(where: \.receivesOneMessage) {
+            socketMutableState.handlers.removeAll(where: \.receivesOneMessage)
+        }
+    }
+
     private func startListening() {
         let socket: URLSessionWebSocketTask? = withBothStates { mutableState, socketMutableState in
             guard let socket = mutableState.socket else { return nil }
 
-            // A previous task's paused receive loop doesn't carry over, but handlers still at their limit pause the new one.
+            // A previous task's paused receive loop and parked message don't carry over, but handlers still at their limit
+            // pause the new one.
             let wasPaused = socketMutableState.pausedReceiveSocket != nil
             socketMutableState.pausedReceiveSocket = nil
+            socketMutableState.parkedMessage = nil
             if pauseReceivingIfNeeded(on: socket, &mutableState, &socketMutableState) { return nil }
 
             if wasPaused, mutableState.state == .resumed {
@@ -875,12 +900,17 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
 
             let weight = configuration.bufferLimit?.weight(of: message) ?? 0
             let shouldListen = withBothStates { mutableState, socketMutableState in
-                if weight > 0 {
-                    for index in socketMutableState.handlers.indices {
-                        socketMutableState.handlers[index].bufferLevel += weight
-                    }
+                guard !socketMutableState.handlers.isEmpty else {
+                    guard mutableState.socket === socket else { return false }
+
+                    socketMutableState.parkedMessage = message
+                    socketMutableState.pausedReceiveSocket = socket
+                    // Pongs arrive in order with messages, so they can't be received until the parked message is delivered.
+                    self.pausePingTimeouts(&socketMutableState)
+                    return false
                 }
-                self.deliver(.receivedMessage(message, weight: weight), to: socketMutableState.handlers)
+
+                self.deliver(message, weight: weight, &socketMutableState)
 
                 guard mutableState.socket === socket else { return false }
 
@@ -910,7 +940,7 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
     /// Whether every handler's buffer has dropped below the `BufferLimit`'s low watermark, so receiving can resume.
     /// Resuming at the low watermark, rather than just below the high one, avoids pausing and resuming for every message.
     private func canResumeReceiving(_ socketMutableState: SocketMutableState) -> Bool {
-        guard socketMutableState.pausedReceiveSocket != nil else { return false }
+        guard socketMutableState.pausedReceiveSocket != nil, socketMutableState.parkedMessage == nil else { return false }
         guard let limit = configuration.bufferLimit else { return true }
 
         return socketMutableState.handlers.allSatisfy { $0.bufferLevel < limit.low }
@@ -946,17 +976,21 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         }
     }
 
-    /// Removes the handler for `id`, so it receives no further events and its buffered messages no longer pause
-    /// receiving.
-    private func removeHandler(_ id: UUID) {
-        let mayResume = socketMutableState.write { socketMutableState in
+    /// Removes the handler for `id`, so it receives no further events, other than `.completed`, and its buffered
+    /// messages no longer pause receiving. Returns whether the handler was still added.
+    @discardableResult
+    private func removeHandler(_ id: UUID) -> Bool {
+        let (wasAdded, mayResume) = socketMutableState.write { socketMutableState in
+            let count = socketMutableState.handlers.count
             socketMutableState.handlers.removeAll { $0.id == id }
-            return canResumeReceiving(socketMutableState)
+            return (socketMutableState.handlers.count != count, canResumeReceiving(socketMutableState))
         }
 
         if mayResume {
             resumeReceivingIfPossible()
         }
+
+        return wasAdded
     }
 
     // MARK: - Unsupported Request APIs
@@ -1743,10 +1777,11 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         _ serializer: Serializer,
         on queue: DispatchQueue,
         handlerID: UUID,
+        receivingOneMessage: Bool = false,
         handler: @escaping @Sendable (_ event: Event<Serializer.Output, Serializer.Failure>,
                                       _ receipt: DeliveryReceipt?) -> Void
     ) -> Self where Serializer: WebSocketMessageDecoder {
-        forIncomingEvent(handlerID: handlerID) { [self] incomingEvent, receipt in
+        forIncomingEvent(handlerID: handlerID, receivingOneMessage: receivingOneMessage) { [self] incomingEvent, receipt in
             let event: Event<Serializer.Output, Serializer.Failure>
             switch incomingEvent {
             case let .connected(`protocol`):
@@ -1877,13 +1912,18 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         }
     }
 
-    /// Registers `handler` to receive all `IncomingEvent`s on `serializationQueue`.
+    /// Registers `handler` to receive all `IncomingEvent`s on `serializationQueue`. A message parked while no handlers
+    /// were added is delivered to it first.
     ///
     /// `handler` must call the provided `DeliveryReceipt`, when non-`nil`, once the event has been delivered to the
     /// user's handler. It's provided with the final `.completed` event, delaying `requestDidFinish` until called, and
     /// with `.receivedMessage` events when there's a `BufferLimit`, keeping the message buffered until called.
+    ///
+    /// When `receivingOneMessage` is `true`, the handler is removed once it's delivered a message, though it still
+    /// receives `.completed`.
     func forIncomingEvent(
         handlerID: UUID = UUID(),
+        receivingOneMessage: Bool = false,
         handler: @escaping @Sendable (_ event: IncomingEvent, _ receipt: DeliveryReceipt?) -> Void
     ) -> Self {
         // Entered here and left only once the final `.completed` event has been delivered to this handler, so
@@ -1901,10 +1941,23 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
             return self
         }
 
-        socketMutableState.write { socketMutableState in
-            socketMutableState.handlers.append(Handler(id: handlerID, process: handler) { [self] weight in
-                didConsumeMessage(handlerID: handlerID, weight: weight)
-            })
+        let didDeliverParkedMessage = socketMutableState.write { socketMutableState in
+            socketMutableState.handlers.append(Handler(id: handlerID,
+                                                       process: handler,
+                                                       onConsumption: { [self] weight in
+                                                           didConsumeMessage(handlerID: handlerID, weight: weight)
+                                                       },
+                                                       receivesOneMessage: receivingOneMessage))
+
+            guard let message = socketMutableState.parkedMessage else { return false }
+
+            socketMutableState.parkedMessage = nil
+            deliver(message, weight: configuration.bufferLimit?.weight(of: message) ?? 0, &socketMutableState)
+            return true
+        }
+
+        if didDeliverParkedMessage {
+            resumeReceivingIfPossible()
         }
 
         appendResponseSerializer {
@@ -1935,21 +1988,44 @@ extension WebSocketRequest {
     /// `StreamOf` of `WebSocketRequest.Event`s.
     public typealias EventStreamOf<Success, Failure: Error> = StreamOf<WebSocketRequest.Event<Success, Failure>>
 
+    /// Whether a `WebSocketRequest` is closed when observation of one of its streams stops before the instance
+    /// completes, for instance by `break`ing out of a loop, using `first(where:)` or cancelling the enclosing `Task`.
+    /// The instance is closed with `.goingAway`, so the server receives a close frame. Streams always stop receiving
+    /// events once their observation stops.
+    public struct StreamClosingBehavior: Sendable {
+        enum Kind {
+            case immediately, afterLastObserver, never
+        }
+
+        let kind: Kind
+
+        /// Closes the instance as soon as observation of the stream stops, ending it for every other stream and
+        /// handler.
+        public static let immediately = StreamClosingBehavior(kind: .immediately)
+        /// Closes the instance once observation of the stream stops and no other streams or handlers remain.
+        /// Handlers added using closures, like `streamMessages(on:handler:)`, remain until the instance completes, so
+        /// while one is added, the instance isn't closed.
+        public static let afterLastObserver = StreamClosingBehavior(kind: .afterLastObserver)
+        /// Leaves the instance open, so it must be closed using `close(sending:reason:)` or `cancel()`.
+        public static let never = StreamClosingBehavior(kind: .never)
+    }
+
     /// Creates a stream of `Event`s for received `URLSessionWebSocketTask.Message`s from the underlying
     /// `WebSocketRequest`. The stream finishes after the `.completed` event.
     ///
     /// - Parameters:
-    ///   - shouldAutomaticallyCancel: `Bool` indicating whether the underlying `WebSocketRequest` should be cancelled
-    ///                                when observation of the stream stops. `true` by default.
+    ///   - closingBehavior:           `StreamClosingBehavior` determining whether the underlying `WebSocketRequest` is
+    ///                                closed when observation of the stream stops before the instance completes.
+    ///                                `.immediately` by default.
     ///   - bufferingPolicy:           `BufferingPolicy` that determines the stream's buffering behavior. `.unbounded`
     ///                                by default.
     ///
     /// - Returns:                     The `EventStreamOf`.
     public func streamingMessageEvents(
-        automaticallyCancelling shouldAutomaticallyCancel: Bool = true,
+        closing closingBehavior: StreamClosingBehavior = .immediately,
         bufferingPolicy: EventStreamOf<URLSessionWebSocketTask.Message, Never>.BufferingPolicy = .unbounded
     ) -> EventStreamOf<URLSessionWebSocketTask.Message, Never> {
-        createStream(automaticallyCancelling: shouldAutomaticallyCancel,
+        createStream(closing: closingBehavior,
                      bufferingPolicy: bufferingPolicy,
                      transform: { $0 }) { [self] handlerID, onEvent in
             streamMessageEvents(on: .streamCompletionQueue(forRequestID: id), handlerID: handlerID, handler: onEvent)
@@ -1960,17 +2036,18 @@ extension WebSocketRequest {
     /// stream finishes when the instance completes.
     ///
     /// - Parameters:
-    ///   - shouldAutomaticallyCancel: `Bool` indicating whether the underlying `WebSocketRequest` should be cancelled
-    ///                                when observation of the stream stops. `true` by default.
+    ///   - closingBehavior:           `StreamClosingBehavior` determining whether the underlying `WebSocketRequest` is
+    ///                                closed when observation of the stream stops before the instance completes.
+    ///                                `.immediately` by default.
     ///   - bufferingPolicy:           `BufferingPolicy` that determines the stream's buffering behavior. `.unbounded`
     ///                                by default.
     ///
     /// - Returns:                     The `StreamOf` of messages.
     public func streamingMessages(
-        automaticallyCancelling shouldAutomaticallyCancel: Bool = true,
+        closing closingBehavior: StreamClosingBehavior = .immediately,
         bufferingPolicy: StreamOf<URLSessionWebSocketTask.Message>.BufferingPolicy = .unbounded
     ) -> StreamOf<URLSessionWebSocketTask.Message> {
-        createStream(automaticallyCancelling: shouldAutomaticallyCancel,
+        createStream(closing: closingBehavior,
                      bufferingPolicy: bufferingPolicy,
                      transform: { $0.message }) { [self] handlerID, onEvent in
             streamMessageEvents(on: .streamCompletionQueue(forRequestID: id), handlerID: handlerID, handler: onEvent)
@@ -1983,8 +2060,9 @@ extension WebSocketRequest {
     ///
     /// - Parameters:
     ///   - type:                      `Decodable` type to decode from received messages. Inferred by default.
-    ///   - shouldAutomaticallyCancel: `Bool` indicating whether the underlying `WebSocketRequest` should be cancelled
-    ///                                when observation of the stream stops. `true` by default.
+    ///   - closingBehavior:           `StreamClosingBehavior` determining whether the underlying `WebSocketRequest` is
+    ///                                closed when observation of the stream stops before the instance completes.
+    ///                                `.immediately` by default.
     ///   - decoder:                   `DataDecoder` used to decode messages. `JSONDecoder()` by default.
     ///   - bufferingPolicy:           `BufferingPolicy` that determines the stream's buffering behavior. `.unbounded`
     ///                                by default.
@@ -1992,11 +2070,11 @@ extension WebSocketRequest {
     /// - Returns:                     The `EventStreamOf`.
     public func streamingDecodableEvents<Value: Decodable & Sendable>(
         _ type: Value.Type = Value.self,
-        automaticallyCancelling shouldAutomaticallyCancel: Bool = true,
+        closing closingBehavior: StreamClosingBehavior = .immediately,
         using decoder: some DataDecoder = JSONDecoder(),
         bufferingPolicy: EventStreamOf<Value, DecodingError>.BufferingPolicy = .unbounded
     ) -> EventStreamOf<Value, DecodingError> {
-        createStream(automaticallyCancelling: shouldAutomaticallyCancel,
+        createStream(closing: closingBehavior,
                      bufferingPolicy: bufferingPolicy,
                      transform: \.self) { [self] handlerID, onEvent in
             streamSerializer(DecodableWebSocketMessageDecoder<Value, _>(decoder: decoder),
@@ -2011,8 +2089,9 @@ extension WebSocketRequest {
     ///
     /// - Parameters:
     ///   - type:                      `Decodable` type to decode from received messages. Inferred by default.
-    ///   - shouldAutomaticallyCancel: `Bool` indicating whether the underlying `WebSocketRequest` should be cancelled
-    ///                                when observation of the stream stops. `true` by default.
+    ///   - closingBehavior:           `StreamClosingBehavior` determining whether the underlying `WebSocketRequest` is
+    ///                                closed when observation of the stream stops before the instance completes.
+    ///                                `.immediately` by default.
     ///   - decoder:                   `DataDecoder` used to decode messages. `JSONDecoder()` by default.
     ///   - bufferingPolicy:           `BufferingPolicy` that determines the stream's buffering behavior. `.unbounded`
     ///                                by default.
@@ -2020,11 +2099,11 @@ extension WebSocketRequest {
     /// - Returns:                     The `StreamOf` of values.
     public func streamingDecodable<Value: Decodable & Sendable>(
         _ type: Value.Type = Value.self,
-        automaticallyCancelling shouldAutomaticallyCancel: Bool = true,
+        closing closingBehavior: StreamClosingBehavior = .immediately,
         using decoder: some DataDecoder = JSONDecoder(),
         bufferingPolicy: StreamOf<Value>.BufferingPolicy = .unbounded
     ) -> StreamOf<Value> {
-        createStream(automaticallyCancelling: shouldAutomaticallyCancel,
+        createStream(closing: closingBehavior,
                      bufferingPolicy: bufferingPolicy,
                      transform: { $0.message }) { [self] handlerID, onEvent in
             streamSerializer(DecodableWebSocketMessageDecoder<Value, _>(decoder: decoder),
@@ -2034,8 +2113,91 @@ extension WebSocketRequest {
         }
     }
 
+    /// Receives the next message, without decoding it. A message received while no handlers were added is returned
+    /// first, so a reply to a message sent before calling this method isn't missed.
+    ///
+    /// Unlike a stream, which receives every message while it's observed, only one message is received, so later
+    /// messages are left for subsequent calls and other handlers. Adding the handler may automatically resume the
+    /// instance, like any other handler.
+    ///
+    /// - Note: Cancelling the calling `Task` returns `nil` but doesn't close or cancel the instance.
+    ///
+    /// - Returns: The message, or `nil` if the instance completes, or the calling `Task` is cancelled, before one is
+    ///            received.
+    public func receive() async -> URLSessionWebSocketTask.Message? {
+        await receive(using: .passthrough)
+    }
+
+    /// Receives the next message, decoded as a `Decodable` value using `decoder`. See `receive()` for details.
+    ///
+    /// - Parameters:
+    ///   - type:    `Decodable` type to decode from the message. Inferred by default.
+    ///   - decoder: `DataDecoder` used to decode the message. `JSONDecoder()` by default.
+    ///
+    /// - Returns:   The decoded value, or `nil` if the instance completes, or the calling `Task` is cancelled, before a
+    ///              message is received.
+    /// - Throws:    `DecodingError` if the message can't be decoded. The message is consumed either way.
+    public func receive<Value: Decodable & Sendable>(
+        _ type: Value.Type = Value.self,
+        using decoder: some DataDecoder = JSONDecoder()
+    ) async throws(DecodingError) -> Value? {
+        try await receive(using: DecodableWebSocketMessageDecoder<Value, _>(decoder: decoder))
+    }
+
+    /// Receives the next message, decoded using `serializer`. See `receive()` for details.
+    ///
+    /// - Parameter serializer: `WebSocketMessageDecoder` used to decode the message.
+    ///
+    /// - Returns:              The decoded value, or `nil` if the instance completes, or the calling `Task` is
+    ///                         cancelled, before a message is received.
+    /// - Throws:               `Serializer.Failure` if the message can't be decoded. The message is consumed either way.
+    public func receive<Serializer: WebSocketMessageDecoder>(
+        using serializer: Serializer
+    ) async throws(Serializer.Failure) -> Serializer.Output? {
+        typealias Received = Result<Serializer.Output, Serializer.Failure>?
+
+        let handlerID = UUID()
+        let pendingContinuation = Protected<CheckedContinuation<Received, Never>?>(nil)
+        let complete: @Sendable (Received) -> Void = { received in
+            pendingContinuation.write { continuation in
+                defer { continuation = nil }
+                return continuation
+            }?.resume(returning: received)
+        }
+
+        let received = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                pendingContinuation.write { $0 = continuation }
+                streamSerializer(serializer,
+                                 on: .streamCompletionQueue(forRequestID: id),
+                                 handlerID: handlerID,
+                                 receivingOneMessage: true) { event, receipt in
+                    switch event.kind {
+                    case let .receivedMessage(output): complete(.success(output))
+                    case let .decoderFailed(error): complete(.failure(error))
+                    case .completed: complete(nil)
+                    case .connected, .disconnected: break
+                    }
+                    receipt?()
+                }
+
+                // Cancellation may have occurred before the handler was added, so the cancellation handler did nothing.
+                if Task.isCancelled, removeHandler(handlerID) {
+                    complete(nil)
+                }
+            }
+        } onCancel: {
+            // A handler which was already delivered a message has been removed, and returns that message instead.
+            if removeHandler(handlerID) {
+                complete(nil)
+            }
+        }
+
+        return try received?.get()
+    }
+
     private func createStream<Success, Value: Sendable, Failure: Error>(
-        automaticallyCancelling shouldAutomaticallyCancel: Bool,
+        closing closingBehavior: StreamClosingBehavior,
         bufferingPolicy: StreamOf<Value>.BufferingPolicy,
         transform: @escaping @Sendable (_ event: WebSocketRequest.Event<Success, Failure>) -> Value?,
         forResponse onResponse: @Sendable @escaping (
@@ -2048,15 +2210,16 @@ extension WebSocketRequest {
         // Abandoned streams stop receiving events, so their unconsumed messages can't pause receiving.
         let removeHandler: @Sendable () -> Void = { [weak self] in self?.removeHandler(handlerID) }
         return StreamOf(bufferingPolicy: bufferingPolicy) { [weak self] in
-            guard let self,
-                  shouldAutomaticallyCancel,
-                  withBothStates({ mutableState, _ in
-                      mutableState.state.is(.initialized)
-                      || mutableState.state.is(.resumed)
-                      || mutableState.state.is(.suspended)
-                  }) else { return }
+            guard let self else { return }
 
-            cancel()
+            let shouldClose = switch closingBehavior.kind {
+            case .immediately: true
+            // The stream's handler is removed before this is called, so only other handlers remain.
+            case .afterLastObserver: socketMutableState.read(\.handlers.isEmpty)
+            case .never: false
+            }
+
+            if shouldClose { close(sending: .goingAway) }
         } onConsumed: { [weak self] weight in
             self?.didConsumeMessage(handlerID: handlerID, weight: weight)
         } builder: { continuation in

@@ -1794,11 +1794,31 @@ for await event in socket.streamingDecodableEvents(ChatMessage.self) {
 }
 ```
 
-As with `DataStreamRequest`, the `WebSocketRequest` is cancelled when observation of a stream stops early, for instance by `break`ing out of the loop or cancelling the enclosing `Task`. Pass `false` for `automaticallyCancelling` to leave the request running, such as when there are several observers or the socket should be closed using `close(sending:reason:)` instead. The `bufferingPolicy` parameter controls how the stream buffers values which haven't yet been consumed, and is `.unbounded` by default.
+When observation of a stream stops early, for instance by `break`ing out of the loop, using `first(where:)` or cancelling the enclosing `Task`, the stream stops receiving events, and the `closing` parameter determines what happens to the `WebSocketRequest`. Unlike `DataStreamRequest`, which is cancelled, the request is closed with `.goingAway`, so the server receives a close frame.
+
+- `.immediately`, the default, closes the request as soon as the stream stops, ending it for every other stream and handler.
+- `.afterLastObserver` closes the request once no other streams or handlers remain. Handlers added using closures, like `streamMessages(on:handler:)`, remain until the request completes, so while one is added, the request isn't closed.
+- `.never` leaves the request open, so it must be closed using `close(sending:reason:)` or `cancel()`.
 
 ```swift
-for await message in socket.streamingMessages(automaticallyCancelling: false, bufferingPolicy: .bufferingNewest(100)) {
+let messages = socket.streamingDecodable(Message.self)
+// Ends its own stream once connected, leaving `messages` and the socket running.
+_ = await socket.streamingMessageEvents(closing: .afterLastObserver).first { if case .connected = $0.kind { true } else { false } }
+```
+
+The `bufferingPolicy` parameter controls how the stream buffers values which haven't yet been consumed, and is `.unbounded` by default.
+
+```swift
+for await message in socket.streamingMessages(closing: .never, bufferingPolicy: .bufferingNewest(100)) {
     ...
+}
+```
+
+`receive()`, `receive(_:using:)`, and `receive(using:)`, which takes any `WebSocketMessageDecoder`, receive exactly one message. Since later messages are left for the next call, a sequence of `receive` calls never misses a message, unlike ending a stream early, which drops the messages it has received but not yet produced. A message received while no handlers are added is held for the next handler or `receive` call, and later messages wait in the connection. While it's held, the timeouts of sent pings are paused, as pongs can't be read until the messages ahead of them are received. Cancelling the calling `Task` returns `nil` without closing the request.
+
+```swift
+while let message = try await socket.receive(ChatMessage.self) {
+    print(message.text)
 }
 ```
 

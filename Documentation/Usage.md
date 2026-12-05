@@ -1107,7 +1107,7 @@ socket.streamMessageEvents { event in
 }
 ```
 
-Messages can also be received asynchronously using `streamingMessages()`, which returns an `AsyncSequence` that finishes when the request completes. By default, the request is cancelled if you stop iterating.
+Messages can also be received asynchronously using `streamingMessages()`, which returns an `AsyncSequence` that finishes when the request completes. By default, the request is closed if you stop iterating.
 
 ```swift
 for await message in socket.streamingMessages() {
@@ -1125,6 +1125,15 @@ socket.streamDecodable(ChatMessage.self) { message in
 for await message in socket.streamingDecodable(ChatMessage.self) {
     print(message.text)
 }
+```
+
+A message received while no handlers are added isn't dropped. It's held for the next handler added, and later messages wait in the connection until then.
+
+To receive a single message, such as the reply to a message you've sent, use `receive()`, or `receive(_:using:)` to decode it. Unlike a stream, it only receives one message, so later messages are left for the next call. It returns `nil` if the request completes first.
+
+```swift
+try await socket.send(Subscribe(channel: "news")).get()
+let reply = try await socket.receive(SubscribeReply.self)
 ```
 
 #### Sending Messages
