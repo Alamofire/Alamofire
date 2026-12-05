@@ -34,6 +34,17 @@
     - [Additional State](#additional-state-3)
     - [Cancellation](#cancellation)
     - [Validation](#validation-2)
+  - [`WebSocketRequest`](#websocketrequest)
+    - [Additional State](#additional-state-4)
+    - [Configuration](#configuration)
+    - [Automatic Pings](#automatic-pings)
+    - [Sending Pings](#sending-pings)
+    - [Sending Messages](#sending-messages)
+    - [Custom Message Encoders and Decoders](#custom-message-encoders-and-decoders)
+    - [Events](#events)
+    - [Closing and Cancelling](#closing-and-cancelling)
+    - [Interaction with `Request` Features](#interaction-with-request-features)
+    - [`EventMonitor` Events](#eventmonitor-events)
 - [Adapting and Retrying Requests with `RequestInterceptor`](#adapting-and-retrying-requests-with-requestinterceptor)
   - [`RequestAdapter`](#requestadapter)
   - [`RequestRetrier`](#requestretrier)
@@ -74,6 +85,7 @@
   - [`DownloadRequest` Support](#downloadrequest-support)
   - [Automatic Cancellation](#automatic-cancellation)
   - [`DataStreamRequest` Support](#datastreamrequest-support)
+  - [`WebSocketRequest` Support](#websocketrequest-support)
   - [Value Stream Handlers](#value-stream-handlers)
 - [Network Reachability](#network-reachability)
 
@@ -595,6 +607,268 @@ public typealias Validation = (_ request: URLRequest?, _ response: HTTPURLRespon
 ```
 
 Instead of accessing the downloaded `Data` directly it must be accessed using the `fileURL` provided. Otherwise, the capabilities of `DownloadRequest`’s validators are the same as `DataRequest`’s.
+
+### `WebSocketRequest`
+
+`WebSocketRequest` is a subclass of `Request` which encapsulates a `URLSessionWebSocketTask`, sending and receiving messages over a persistent WebSocket connection. It's available on Apple platforms only, starting with macOS 13, iOS 16, tvOS 16, and watchOS 9. The basics of creating, sending to, receiving from, and closing a `WebSocketRequest` are covered in the [Usage guide](Usage.md#websocket-requests). This section covers its customization points and behavior in more detail.
+
+#### Additional State
+
+`WebSocketRequest`s have a few properties in addition to those provided by `Request`. These include `convertible`, the `URLRequestConvertible` the instance was created with, and `configuration`, the `WebSocketRequest.Configuration` used to create its connection.
+
+#### Configuration
+
+`WebSocketRequest.Configuration` has three properties: `protocols`, the subprotocols to request from the server, `maximumMessageSize`, the maximum size in bytes of a received message, which defaults to 1 MiB, and `automaticPing`, which configures the pings sent while connected and is `nil` by default. Static helpers create a `Configuration` with a single value changed.
+
+```swift
+let socket = AF.webSocketRequest(to: "wss://example.com/socket", configuration: .maximumMessageSize(4 * 1_024 * 1_024))
+```
+
+Since the properties are mutable, a `Configuration` with several customizations can be built by mutating `.default`.
+
+```swift
+var configuration = WebSocketRequest.Configuration.default
+configuration.protocols = ["chat", "superchat"]
+configuration.maximumMessageSize = 256 * 1_024
+configuration.automaticPing = .init(interval: .seconds(10))
+
+let socket = AF.webSocketRequest(to: "wss://example.com/socket", configuration: configuration)
+```
+
+The subprotocol selected by the server, if any, is reported by the `.connected` event.
+
+#### Automatic Pings
+
+Setting `automaticPing` sends a ping each time the `interval` has elapsed since the last pong was received, or the last ping failed. The `.pingInterval(_:)` helper enables automatic pings with otherwise default values, and an `AutomaticPing` value gives complete control. Its `interval` is 25 seconds by default, which keeps the connection from appearing idle to proxies and load balancers, which commonly time out idle connections after 60 seconds, without keeping a cellular radio constantly active. It's limited to a minimum of 1 millisecond.
+
+```swift
+let socket = AF.webSocketRequest(to: "wss://example.com/socket", configuration: .pingInterval(25))
+
+var configuration = WebSocketRequest.Configuration.default
+configuration.automaticPing = .init(interval: .seconds(15),
+                                    timeout: .seconds(5),
+                                    failureAction: .failRequest(count: 3),
+                                    unansweredPingAction: .fail)
+```
+
+A ping fails if it produces an error or times out. `failureAction` determines what happens next:
+
+- `.continue`: Keep sending pings. This is the default.
+- `.stopAutomaticPing(count:)`: Stop sending automatic pings after `count` consecutive failures.
+- `.failRequest(count:)`: Fail the `WebSocketRequest` after `count` consecutive failures. Its task is cancelled without sending a close frame, as the server isn't responding.
+
+A request failed by `.failRequest(count:)` completes with a `WebSocketRequest.PingFailure` error, wrapped as `AFError.responseValidationFailed(reason: .customValidationFailed(error:))`. If the connection fails with its own error, such as a lost network connection, that error is reported instead, so a `PingFailure` means the connection appeared to be intact but the server stopped responding. The request isn't cancelled, so a `RequestRetrier` can retry it to reconnect.
+
+```swift
+if case let .responseValidationFailed(.customValidationFailed(error)) = request.error,
+   let pingFailure = error as? WebSocketRequest.PingFailure {
+    print("Server stopped responding after \(pingFailure.consecutiveFailures) pings.")
+}
+```
+
+Receiving a pong resets the failure count. `timeout` is how long to wait for each pong, and is `nil` by default. `unansweredPingAction` determines what happens when a ping is still waiting for its pong once the `interval` has elapsed:
+
+- `.fail`: Treat the ping as failed, as if it timed out. If a `timeout` is also set, the shorter of the two is used. This is the default, so a connection which stops responding is detected even without a `timeout`.
+- `.keepWaiting`: Keep waiting for the pong, or the `timeout`, before sending the next ping. Without a `timeout`, a pong which never arrives, for instance on a half-open connection, stops automatic pings without applying the `failureAction`.
+
+Automatic pings stop when the socket disconnects. While the request is suspended no pings are sent, and they resume at the next interval once the request is resumed. The result of every ping, automatic or not, is reported to `EventMonitor`s.
+
+#### Sending Pings
+
+A ping can also be sent manually by calling `sendPing`, which reports the `PingResult` to a closure, or returns it when called with `await`. An optional `timeout` limits how long to wait for the pong. Time spent waiting for the socket to connect, or while the request is suspended, doesn't count toward the timeout.
+
+```swift
+socket.sendPing(timeout: .seconds(5)) { result in
+    switch result {
+    case let .pong(pong):
+        print("Latency: \(pong.latency)")
+    case let .error(error):
+        print("Ping failed: \(error)")
+    case .timedOut:
+        print("No pong received in time.")
+    case .unsent:
+        print("The request isn't resumed, or is cancelled, finishing, or finished.")
+    case .lost:
+        print("The request ended before a pong was received.")
+    }
+}
+
+let result = await socket.sendPing(timeout: .seconds(5))
+```
+
+If the request is resumed but the socket hasn't connected yet, the ping is held until it does. A `.lost` result is also produced if the calling `Task` is cancelled, which doesn't cancel the request. Unlike timeouts, a pong's `latency` does include time the request spent suspended while the ping was waiting.
+
+#### Sending Messages
+
+Messages are always handed to the socket in the order they were accepted, even if earlier messages take longer to encode, and messages sent before the socket connects are held until it does. Values sent using an encoder are encoded on the request's `serializationQueue`. A send completes with a `Result<Void, WebSocketRequest.SendError<Failure>>`. `SendError` has four cases:
+
+- `.state`: The request wasn't resumed, or was finishing or finished, so the message was dropped. The associated `Request.State` is available through `failedState`.
+- `.encoder`: Encoding the value failed with the associated error.
+- `.socket`: The `URLSessionWebSocketTask` failed to send the message with the associated error.
+- `.lost`: The request was cancelled, closed, or finished before the message was handed to the socket, or the calling `Task` was cancelled.
+
+Once a message has been handed to the socket, it completes with the socket's result, even if the request is subsequently closed. Cancelling the `Task` calling an `async` `send` prevents a message which hasn't yet been handed to the socket from being sent, producing `.lost`, but doesn't cancel the request.
+
+#### Custom Message Encoders and Decoders
+
+Values are converted to and from `URLSessionWebSocketTask.Message`s using the `WebSocketMessageEncoder` and `WebSocketMessageDecoder` protocols. Both use typed throws, so the `Failure` type of your encoder or decoder is the `Failure` type of the `SendError` or `Event` it produces.
+
+```swift
+public protocol WebSocketMessageEncoder<Input, Failure>: Sendable {
+    associatedtype Input: Sendable
+    associatedtype Failure: Error
+
+    func encode(_ input: Input) throws(Failure) -> URLSessionWebSocketTask.Message
+}
+
+public protocol WebSocketMessageDecoder<Output, Failure>: Sendable {
+    associatedtype Output: Sendable
+    associatedtype Failure: Error
+
+    func decode(_ message: URLSessionWebSocketTask.Message) throws(Failure) -> Output
+}
+```
+
+Alamofire provides several implementations. `EncodableWebSocketMessageEncoder` and `DecodableWebSocketMessageDecoder` use any `DataEncoder` or `DataDecoder`, and produce `WebSocketRequest.EncodingError` and `WebSocketRequest.DecodingError`, respectively. `JSONWebSocketMessageEncoder` and `JSONWebSocketMessageDecoder` are aliases which use `JSONEncoder` and `JSONDecoder`, and are available through the static `.json(...)` members. The passthrough encoder and decoder, available as `.passthrough`, send and return messages unchanged.
+
+By default, encoded values are sent as `.data` messages, which are binary frames. Pass `.string` as the `messageType` to send them as `.string` messages, which are text frames. This produces `.invalidUTF8` if the encoded data isn't valid UTF-8.
+
+```swift
+let encoder = JSONEncoder()
+encoder.keyEncodingStrategy = .convertToSnakeCase
+
+try await socket.send(ChatMessage(text: "Hello"), using: encoder).get()
+try await socket.send(ChatMessage(text: "Hello"), using: .json(using: encoder, messageType: .string)).get()
+
+socket.streamDecodable(ChatMessage.self, using: PropertyListDecoder()) { message in
+    print(message.text)
+}
+```
+
+To use a different format entirely, implement the protocols yourself. This decoder turns text messages containing a command name and argument, like `join room`, into a `Command`:
+
+```swift
+struct Command: Sendable {
+    let name: String
+    let argument: String
+}
+
+enum CommandError: Error {
+    case notText
+    case malformed(String)
+}
+
+struct CommandDecoder: WebSocketMessageDecoder {
+    func decode(_ message: URLSessionWebSocketTask.Message) throws(CommandError) -> Command {
+        guard case let .string(text) = message else { throw .notText }
+
+        let components = text.split(separator: " ", maxSplits: 1)
+        guard components.count == 2 else { throw .malformed(text) }
+
+        return Command(name: String(components[0]), argument: String(components[1]))
+    }
+}
+
+struct CommandEncoder: WebSocketMessageEncoder {
+    func encode(_ command: Command) -> URLSessionWebSocketTask.Message {
+        .string("\(command.name) \(command.argument)")
+    }
+}
+```
+
+Because `CommandEncoder` can't fail, it's inferred to have a `Failure` of `Never`, so sending with it produces a `SendError<Never>`. Custom encoders are passed to `send(_:using:)`, and custom decoders to `streamSerializer`, which delivers `Event`s of your decoder's `Output` and `Failure`.
+
+```swift
+socket.streamSerializer(CommandDecoder()) { event in
+    switch event.kind {
+    case let .receivedMessage(command):
+        print(command.name, command.argument)
+    case let .decoderFailed(error):
+        print("Couldn't decode message: \(error)")
+    default:
+        break
+    }
+}
+
+try await socket.send(Command(name: "join", argument: "room"), using: CommandEncoder()).get()
+```
+
+#### Events
+
+Handlers added using `streamMessageEvents`, `streamDecodableEvents`, or `streamSerializer` receive `WebSocketRequest.Event`s. The `kind` of each `Event` is one of:
+
+- `.connected(protocol:)`: The socket connected, with the subprotocol selected by the server, if any.
+- `.receivedMessage`: A message was received and decoded.
+- `.decoderFailed`: A message was received, but decoding it failed. This doesn't end the stream.
+- `.disconnected(closeCode:reason:)`: The server disconnected, or the request was closed with a close code.
+- `.completed`: The request completed, with its final `Completion`, containing the last `URLRequest`, `HTTPURLResponse`, `URLSessionTaskMetrics`, and any `AFError`.
+
+`.completed` is always the last event delivered, after every accepted send has completed, so it's a safe point to release anything the handlers use. A handler added after the request has finished receives only `.completed`. `.disconnected` is not produced when calling `cancel()` or when an error ends the request.
+
+#### Closing and Cancelling
+
+`close(sending:reason:)` sends a close frame to the server and then cancels the request, while `cancel()` cancels it immediately without sending a close frame. In both cases, messages which haven't been handed to the socket, and all pending or inflight pings, complete as lost, while messages already handed to the socket still complete with the socket's result.
+
+Only some close codes can be sent. Codes reserved for reporting a close locally, such as `.invalid`, `.noStatusReceived`, `.abnormalClosure`, and `.tlsHandshakeFailure`, are replaced with `.normalClosure`. A `reason` is limited to 123 bytes of UTF-8, and longer reasons are truncated to the last complete `Character` which fits. The code and reason actually sent are reported to `EventMonitor`s.
+
+```swift
+socket.close(sending: .goingAway, reason: "User logged out")
+```
+
+#### Interaction with `Request` Features
+
+A `WebSocketRequest` works with most of the features common to all `Request`s. A `RequestInterceptor` can adapt the handshake `URLRequest` and retry the request, for instance to add credentials, just as for other requests.
+
+```swift
+let interceptor = Interceptor(adapters: [Adapter { urlRequest, _, completion in
+    var urlRequest = urlRequest
+    urlRequest.headers.add(.authorization(bearerToken: accessToken))
+    completion(.success(urlRequest))
+}])
+
+let socket = AF.webSocketRequest(to: "wss://example.com/socket", interceptor: interceptor)
+```
+
+`authenticate(username:password:)` and `authenticate(with:)` respond to authentication challenges for the handshake, and `redirect(using:)`, including values like `.doNotFollow`, controls redirects. A redirect from a normal request to a WebSocket endpoint completes the handshake, so such redirects work as expected.
+
+```swift
+AF.webSocketRequest(to: "wss://example.com/socket")
+    .authenticate(username: "user@example.domain", password: "password")
+    .redirect(using: .doNotFollow)
+```
+
+`cURLDescription()` describes the handshake, using a `ws` or `wss` URL and including any requested subprotocols. Running the description requires a version of curl with WebSocket support: 7.86 or later, built with WebSockets enabled, which is the default from 8.11.
+
+`uploadProgress`, `downloadProgress`, and `cacheResponse(using:)` are unavailable, as `URLSessionWebSocketTask` doesn't report progress for messages and `URLSession` doesn't cache WebSocket handshake responses.
+
+#### `EventMonitor` Events
+
+In addition to the `Request` events common to all requests, `EventMonitor` has events specific to WebSockets. At the `URLSession` level, `urlSession(_:webSocketTask:didOpenWithProtocol:)` and `urlSession(_:webSocketTask:didCloseWith:reason:)` correspond to the `URLSessionWebSocketDelegate` methods of the same names. The `Request`-level events are:
+
+- `request(_:didConnectWithProtocol:)`: The request connected, with the selected subprotocol, if any.
+- `request(_:didDisconnectWithCloseCode:reason:)`: The request was disconnected with a close code and reason, if any.
+- `request(_:didCloseWithCloseCode:reason:)`: The request was closed locally by `close(sending:reason:)`, with the code and reason actually sent.
+- `request(_:didReceiveMessage:)`: A raw `URLSessionWebSocketTask.Message` was received from the server.
+- `request(_:didReceiveEvent:)`: The request produced an `Event` for one of its registered stream handlers.
+- `request(_:didSendMessage:)`: A message was successfully sent.
+- `request(_:didFailToSendMessage:dueToError:)`: A value failed to send, with the `SendError`.
+- `request(_:didCompletePingWithResult:isAutomatic:)`: A ping completed with a `PingResult`, and whether it was sent by `automaticPing` rather than `sendPing`.
+
+```swift
+final class WebSocketLogger: EventMonitor {
+    let queue = DispatchQueue(label: ...)
+
+    func request(_ request: WebSocketRequest, didReceiveMessage message: URLSessionWebSocketTask.Message) {
+        print("Received: \(message)")
+    }
+
+    func request<Value: Sendable, Failure: Error>(_ request: WebSocketRequest,
+                                                  didFailToSendMessage value: Value,
+                                                  dueToError error: WebSocketRequest.SendError<Failure>) {
+        print("Failed to send \(value): \(error)")
+    }
+}
+```
 
 ## Adapting and Retrying Requests with `RequestInterceptor`
 
@@ -1508,6 +1782,65 @@ for await data in streamTask.streamingData(automaticallyCancelling: false) {
 ```
 
 One observer setting `automaticallyCancelling` to `false` does not affect other from the same `DataStreamRequest`, so if any other observer exits the request will still be cancelled.
+
+### `WebSocketRequest` Support
+
+Like `DataStreamRequest`, `WebSocketRequest` produces values over time, so it vends `StreamOf` values directly rather than `*Task` types. `streamingMessages()` streams each `URLSessionWebSocketTask.Message` received, and `streamingDecodable(_:using:)` streams `Decodable` values decoded from them, dropping messages which fail to decode. `streamingMessageEvents()` and `streamingDecodableEvents(_:using:)` stream `WebSocketRequest.Event`s instead, including connection events and decoding failures. Each stream finishes after the `.completed` event.
+
+```swift
+let socket = AF.webSocketRequest(to: "wss://example.com/socket")
+
+for await event in socket.streamingDecodableEvents(ChatMessage.self) {
+    switch event.kind {
+    case let .receivedMessage(message):
+        print(message.text)
+    case let .decoderFailed(error):
+        print("Couldn't decode message: \(error)")
+    case let .completed(completion):
+        print(completion.error as Any)
+    case .connected, .disconnected:
+        break
+    }
+}
+```
+
+When observation of a stream stops early, for instance by `break`ing out of the loop, using `first(where:)` or cancelling the enclosing `Task`, the stream stops receiving events, and the `closing` parameter determines what happens to the `WebSocketRequest`. Unlike `DataStreamRequest`, which is cancelled, the request is closed with `.goingAway`, so the server receives a close frame.
+
+- `.immediately`, the default, closes the request as soon as the stream stops, ending it for every other stream and handler.
+- `.afterLastObserver` closes the request once no other streams or handlers remain. Handlers added using closures, like `streamMessages(on:handler:)`, remain until the request completes, so while one is added, the request isn't closed.
+- `.never` leaves the request open, so it must be closed using `close(sending:reason:)` or `cancel()`.
+
+```swift
+let messages = socket.streamingDecodable(Message.self)
+// Ends its own stream once connected, leaving `messages` and the socket running.
+_ = await socket.streamingMessageEvents(closing: .afterLastObserver).first { if case .connected = $0.kind { true } else { false } }
+```
+
+The `bufferingPolicy` parameter controls how the stream buffers values which haven't yet been consumed, and is `.unbounded` by default.
+
+```swift
+for await message in socket.streamingMessages(closing: .never, bufferingPolicy: .bufferingNewest(100)) {
+    ...
+}
+```
+
+`receive()`, `receive(_:using:)`, and `receive(using:)`, which takes any `WebSocketMessageDecoder`, receive exactly one message. Since later messages are left for the next call, a sequence of `receive` calls never misses a message, unlike ending a stream early, which drops the messages it has received but not yet produced. A message received while no handlers are added is held for the next handler or `receive` call, and later messages wait in the connection. While it's held, the timeouts of sent pings are paused, as pongs can't be read until the messages ahead of them are received. Cancelling the calling `Task` returns `nil` without closing the request.
+
+```swift
+while let message = try await socket.receive(ChatMessage.self) {
+    print(message.text)
+}
+```
+
+`send` and `sendPing` are also available as `async` methods. `send` has both throwing and `Result`-returning overloads, so a bare `try await socket.send("Hello")` is ambiguous. Call `get()` on the result to throw the failure, or annotate the type of the result to choose the overload.
+
+```swift
+try await socket.send("Hello").get()
+
+let result: Result<Void, WebSocketRequest.SendError<Never>> = await socket.send("Hello")
+
+let pingResult = await socket.sendPing(timeout: .seconds(5))
+```
 
 ### Value Stream Handlers
 
