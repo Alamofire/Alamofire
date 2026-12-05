@@ -451,11 +451,8 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
             guard mutableState.state.canTransitionTo(.cancelled) else { return }
 
             socketMutableState.cancelAutomaticPing()
-            socketMutableState.isClosed = true
 
             mutableState.state = .cancelled
-
-            underlyingQueue.async { self.didClose(sending: closeCode, reason: reason) }
 
             // Ensure we have an active task. If we do, didCreateTask has been called but wouldn't have changed the task
             // state since we just transitioned to cancelled. If we don't, didCreateTask hasn't been called yet, either
@@ -470,9 +467,11 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
             // yet, and will finish the instance, or it has, and the pending retry decision will finish the instance.
             guard socket.state != .completed else { return }
 
+            socketMutableState.isClosed = true
             // Resume to ensure metrics are gathered.
             socket.resume()
             socket.cancel(with: closeCode, reason: reason)
+            underlyingQueue.async { self.didClose(sending: closeCode, reason: reason) }
             underlyingQueue.async { self.didCancelTask(socket) }
         }
 
@@ -888,8 +887,9 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
     /// Starts a timer completing the ping for `id` with `.timedOut` after `timeout`. Must be called while holding both
     /// locks.
     private func startPingTimer(_ id: UUID, timeout: Duration) -> PingTimer {
-        // Strongly capture self so the handler is always called.
-        let item = DispatchWorkItem { self.pingDidTimeOut(id) }
+        // Dispatch holds a cancelled item until its deadline, so capture weakly to avoid keeping the instance alive. Pings
+        // are still always completed, as finishing the instance completes any left.
+        let item = DispatchWorkItem { [weak self] in self?.pingDidTimeOut(id) }
         let deadline = DispatchTime.now() + timeout.timeInterval
         underlyingQueue.asyncAfter(deadline: deadline, execute: item)
 
@@ -922,7 +922,7 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
 
                 item.cancel()
                 let remaining = deadline > now ? deadline.uptimeNanoseconds - now.uptimeNanoseconds : 0
-                socketMutableState.pings[id]?.timer = .paused(remaining: .nanoseconds(Int64(remaining)))
+                socketMutableState.pings[id]?.timer = .paused(remaining: .nanoseconds(Int64(clamping: remaining)))
             }
         }
     }
@@ -1392,11 +1392,22 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         withBothStates { mutableState, socketMutableState in
             // The message may have been lost while being encoded.
             guard socketMutableState.messages.setEncoded(id, message),
-                  socketMutableState.isConnected,
-                  let socket = mutableState.socket else { return }
+                  let socket = sendableSocket(mutableState, socketMutableState) else { return }
 
             sendEncodedMessages(&socketMutableState, on: socket)
         }
+    }
+
+    /// The connected socket, if messages can still be handed to it. Once the instance is cancelled, closed, or finishing,
+    /// unsent messages are left for the drain to complete as `.lost`, even if the drain hasn't run yet. Must be called
+    /// while holding both locks.
+    private func sendableSocket(_ mutableState: MutableState,
+                                _ socketMutableState: SocketMutableState) -> URLSessionWebSocketTask? {
+        guard socketMutableState.isConnected,
+              !mutableState.isFinishing,
+              mutableState.state == .resumed || mutableState.state == .suspended else { return nil }
+
+        return mutableState.socket
     }
 
     /// Hands unsent messages to `socket` in the order they were accepted, stopping at the first message still being
@@ -1428,7 +1439,7 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         withBothStates { mutableState, socketMutableState in
             guard let pendingMessage = socketMutableState.messages.remove(id) else { return nil }
 
-            if socketMutableState.isConnected, let socket = mutableState.socket {
+            if let socket = sendableSocket(mutableState, socketMutableState) {
                 sendEncodedMessages(&socketMutableState, on: socket)
             }
 
@@ -1597,12 +1608,17 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
     func forIncomingEvent(
         handler: @escaping @Sendable (_ event: IncomingEvent, _ didDeliver: (@Sendable () -> Void)?) -> Void
     ) -> Self {
+        // Entered here and left only once the final `.completed` event has been delivered to this handler, so
+        // `notifyRequestDidFinish()` can delay `requestDidFinish` until every registered handler has received it. Entered
+        // before checking whether the request has finished, so a request finishing concurrently still waits for it.
+        streamCompletionGroup.enter()
+
         // A finished request won't produce any more events, so new handlers only receive `.completed`. Adding a response
         // serializer would transition the request from `.finished` back to `.resumed` while the serializer runs.
         let isFinished = mutableState.read { $0.state == .finished && $0.responseSerializerProcessingFinished }
         guard !isFinished else {
             let completion = Completion(request: request, response: response, metrics: metrics, error: error)
-            serializationQueue.async { handler(.completed(completion), nil) }
+            serializationQueue.async { handler(.completed(completion)) { self.streamCompletionGroup.leave() } }
 
             return self
         }
@@ -1614,10 +1630,6 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
                 }
             }
         }
-
-        // Entered here and left only once the final `.completed` event below has been delivered to this handler,
-        // so `notifyRequestDidFinish()` can delay `requestDidFinish` until every registered handler has received it.
-        streamCompletionGroup.enter()
 
         appendResponseSerializer {
             self.responseSerializerDidComplete { [self] in

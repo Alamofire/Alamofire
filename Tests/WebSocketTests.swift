@@ -1360,6 +1360,107 @@ struct WebSocketTests {
     }
 
     @Test
+    func messagesEncodedAfterCancellingStartsAreLost() async {
+        // Given
+        let serializationQueue = DispatchQueue(label: "org.alamofire.tests.serializationQueue")
+        let session = stored(Session.independent(serializationQueue: serializationQueue))
+        let request = session.webSocketRequest(.websocketEcho)
+        var events = request.streamingMessageEvents(automaticallyCancelling: false).makeAsyncIterator()
+        await events.waitForConnection()
+        let lostResults = Protected<[Bool]>([])
+        // Holds the first value's encoding, so the second message waits behind it.
+        serializationQueue.suspend()
+        request.send(1, queue: .global()) { result in lostResults.write { $0.append(result.failure?.isLost == true) } }
+        request.send(Data("second".utf8), queue: .global()) { result in
+            lostResults.write { $0.append(result.failure?.isLost == true) }
+        }
+
+        // When
+        // `cancel()` transitions the state before draining unsent messages, so simulate encoding finishing in between.
+        request.mutableState.write { $0.state = .cancelled }
+        serializationQueue.resume()
+        serializationQueue.sync {}
+        let isStillQueued = !request.socketMutableState.read(\.messages.isEmpty)
+        request.mutableState.write { $0.state = .resumed }
+        request.cancel()
+        while await events.next() != nil {}
+
+        // Then
+        #expect(isStillQueued)
+        #expect(lostResults.read { $0 } == [true, true])
+    }
+
+    @Test
+    func suspendingWithAPingAwaitingAVeryLongTimeoutDoesNotCrash() async throws {
+        // Given
+        let session = stored(Session.independent())
+        // Pongs are never sent within the test, so the ping stays inflight.
+        let request = session.webSocketRequest(.websocketPings(count: 1000, pongDelay: 60_000))
+        let result = Protected<WebSocketRequest.PingResult?>(nil)
+        request.resume()
+        request.sendPing(timeout: .seconds(Int64.max), respondingOn: .global()) { pingResult in
+            result.write { $0 = pingResult }
+        }
+        var isPingInflight = false
+        for _ in 0..<2000 where !isPingInflight {
+            try await Task.sleep(for: .milliseconds(1))
+            isPingInflight = request.socketMutableState.read { $0.pings.values.contains(where: \.isSent) }
+        }
+
+        // When
+        request.suspend()
+        request.resume()
+        await request.cancelAndWaitForFinish()
+
+        // Then
+        #expect(isPingInflight)
+        let isLost = if case .lost = result.read({ $0 }) { true } else { false }
+        #expect(isLost)
+    }
+
+    @Test
+    func timedPingsDontKeepRequestAliveAfterFinishing() async throws {
+        // Given
+        let session = stored(Session.independent())
+        weak var weakRequest: WebSocketRequest?
+        var isPong = false
+
+        // When
+        do {
+            let request = session.webSocketRequest(.websocketEcho)
+            weakRequest = request
+            var events = request.streamingMessageEvents(automaticallyCancelling: false).makeAsyncIterator()
+            await events.waitForConnection()
+            if case .pong = await request.sendPing(timeout: .seconds(60)) { isPong = true }
+            request.close(sending: .normalClosure)
+            while await events.next() != nil {}
+        }
+        for _ in 0..<1000 where weakRequest != nil {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+
+        // Then
+        #expect(isPong)
+        #expect(weakRequest == nil)
+    }
+
+    @Test
+    func closingBeforeTaskIsCreatedDoesNotReportClose() async {
+        // Given
+        let monitor = CloseRecordingMonitor()
+        let session = stored(Session.independent(startRequestsImmediately: false, eventMonitors: [monitor]))
+        let request = session.webSocketRequest(.websocketEcho)
+
+        // When
+        request.close(sending: .goingAway)
+        await monitor.waitForFinish()
+
+        // Then
+        #expect(request.state == .cancelled)
+        #expect(monitor.closeCodes.read { $0 }.isEmpty)
+    }
+
+    @Test
     func completedEventCarriesRequestResponseAndMetrics() async {
         // Given
         let session = stored(Session.independent())
@@ -1677,7 +1778,8 @@ struct WebSocketTests {
         }
 
         let rootQueue = DispatchQueue(label: "org.alamofire.tests.rootQueue")
-        let session = stored(Session.independent(rootQueue: rootQueue))
+        let monitor = CloseRecordingMonitor()
+        let session = stored(Session.independent(rootQueue: rootQueue, eventMonitors: [monitor]))
         // A delayed, non-upgrade response keeps the handshake in flight long enough to block `rootQueue`, then fails it.
         let request = session.webSocketRequest(.delay(1))
         let stream = request.streamingMessageEvents(automaticallyCancelling: false)
@@ -1697,6 +1799,9 @@ struct WebSocketTests {
         #expect(isRunning)
         #expect(isCompleted)
         #expect(events == [.completed(error: .nonNil)])
+        // No close frame can be sent on a completed task.
+        await monitor.waitForFinish()
+        #expect(monitor.closeCodes.read { $0 }.isEmpty)
         #expect(request.state == .cancelled)
     }
 
@@ -1914,6 +2019,7 @@ final class WebSocketEventMonitor: EventMonitor {
     }
 }
 
+@Suite
 struct WebSocketMessageQueueTests {
     private func makeMessage(_ state: WebSocketRequest.PendingMessage.State) -> WebSocketRequest.PendingMessage {
         WebSocketRequest.PendingMessage(id: UUID(), state: state) { _ in }
@@ -2307,6 +2413,26 @@ fileprivate func == <Success: TestKindReceivedValue, Failure>(lhs: [WebSocketReq
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
 fileprivate func == <Success: TestKindReceivedValue, Failure>(lhs: [TestKind<Success>], rhs: [WebSocketRequest.Event<Success, Failure>]) -> Bool {
     rhs == lhs
+}
+
+/// `EventMonitor` which records the close codes reported for closed requests and signals when requests finish.
+@available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
+final class CloseRecordingMonitor: EventMonitor, Sendable {
+    let queue = DispatchQueue(label: "org.alamofire.tests.closeRecordingMonitor")
+    let closeCodes = Protected<[URLSessionWebSocketTask.CloseCode]>([])
+    private let (didFinish, didFinishContinuation) = AsyncStream<Void>.makeStream()
+
+    func request(_ request: WebSocketRequest, didCloseWithCloseCode closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
+        closeCodes.write { $0.append(closeCode) }
+    }
+
+    func requestDidFinish(_ request: Request) {
+        didFinishContinuation.yield()
+    }
+
+    func waitForFinish() async {
+        _ = await didFinish.first { true }
+    }
 }
 
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
