@@ -298,5 +298,10 @@ final class InspectorEventMonitor: EventMonitor {
                                                   dueToError error: WebSocketRequest.SendError<Failure>) {
         append("\(#function)")
     }
+
+    @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
+    func request(_ request: WebSocketRequest, didCompletePingWithResult result: WebSocketRequest.PingResult, isAutomatic: Bool) {
+        append("\(#function)")
+    }
     #endif
 }

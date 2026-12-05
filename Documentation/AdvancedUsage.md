@@ -639,15 +639,15 @@ The subprotocol selected by the server, if any, is reported by the `.connected` 
 
 #### Automatic Pings
 
-Setting `automaticPing` sends a ping each time the `interval` has elapsed since the last pong was received, or the last ping failed. The `.pingInterval(_:)` helper enables automatic pings with otherwise default values, and an `AutomaticPing` value gives complete control. Its `interval` is limited to a minimum of 1 millisecond.
+Setting `automaticPing` sends a ping each time the `interval` has elapsed since the last pong was received, or the last ping failed. The `.pingInterval(_:)` helper enables automatic pings with otherwise default values, and an `AutomaticPing` value gives complete control. Its `interval` is 25 seconds by default, which keeps the connection from appearing idle to proxies and load balancers, which commonly time out idle connections after 60 seconds, without keeping a cellular radio constantly active. It's limited to a minimum of 1 millisecond.
 
 ```swift
-let socket = AF.webSocketRequest(to: "wss://example.com/socket", configuration: .pingInterval(5))
+let socket = AF.webSocketRequest(to: "wss://example.com/socket", configuration: .pingInterval(25))
 
 var configuration = WebSocketRequest.Configuration.default
 configuration.automaticPing = .init(interval: .seconds(15),
                                     timeout: .seconds(5),
-                                    failureAction: .cancelRequest(count: 3),
+                                    failureAction: .failRequest(count: 3),
                                     unansweredPingAction: .fail)
 ```
 
@@ -655,14 +655,23 @@ A ping fails if it produces an error or times out. `failureAction` determines wh
 
 - `.continue`: Keep sending pings. This is the default.
 - `.stopAutomaticPing(count:)`: Stop sending automatic pings after `count` consecutive failures.
-- `.cancelRequest(count:)`: Cancel the `WebSocketRequest` after `count` consecutive failures.
+- `.failRequest(count:)`: Fail the `WebSocketRequest` after `count` consecutive failures. Its task is cancelled without sending a close frame, as the server isn't responding.
+
+A request failed by `.failRequest(count:)` completes with a `WebSocketRequest.PingFailure` error, wrapped as `AFError.responseValidationFailed(reason: .customValidationFailed(error:))`. If the connection fails with its own error, such as a lost network connection, that error is reported instead, so a `PingFailure` means the connection appeared to be intact but the server stopped responding. The request isn't cancelled, so a `RequestRetrier` can retry it to reconnect.
+
+```swift
+if case let .responseValidationFailed(.customValidationFailed(error)) = request.error,
+   let pingFailure = error as? WebSocketRequest.PingFailure {
+    print("Server stopped responding after \(pingFailure.consecutiveFailures) pings.")
+}
+```
 
 Receiving a pong resets the failure count. `timeout` is how long to wait for each pong, and is `nil` by default. `unansweredPingAction` determines what happens when a ping is still waiting for its pong once the `interval` has elapsed:
 
 - `.fail`: Treat the ping as failed, as if it timed out. If a `timeout` is also set, the shorter of the two is used. This is the default, so a connection which stops responding is detected even without a `timeout`.
 - `.keepWaiting`: Keep waiting for the pong, or the `timeout`, before sending the next ping. Without a `timeout`, a pong which never arrives, for instance on a half-open connection, stops automatic pings without applying the `failureAction`.
 
-Automatic pings stop when the socket disconnects. While the request is suspended no pings are sent, and they resume at the next interval once the request is resumed.
+Automatic pings stop when the socket disconnects. While the request is suspended no pings are sent, and they resume at the next interval once the request is resumed. The result of every ping, automatic or not, is reported to `EventMonitor`s.
 
 #### Sending Pings
 
@@ -843,6 +852,7 @@ In addition to the `Request` events common to all requests, `EventMonitor` has e
 - `request(_:didReceiveEvent:)`: The request produced an `Event` for one of its registered stream handlers.
 - `request(_:didSendMessage:)`: A message was successfully sent.
 - `request(_:didFailToSendMessage:dueToError:)`: A value failed to send, with the `SendError`.
+- `request(_:didCompletePingWithResult:isAutomatic:)`: A ping completed with a `PingResult`, and whether it was sent by `automaticPing` rather than `sendPing`.
 
 ```swift
 final class WebSocketLogger: EventMonitor {

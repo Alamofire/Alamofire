@@ -270,6 +270,11 @@ public protocol EventMonitor: Sendable {
     func request<Value: Sendable, Failure: Error>(_ request: WebSocketRequest,
                                                   didFailToSendMessage value: Value,
                                                   dueToError error: WebSocketRequest.SendError<Failure>)
+
+    /// Event called when a ping sent by a `WebSocketRequest` completes, whether it was sent automatically, as configured
+    /// by `WebSocketRequest.Configuration.automaticPing`, or using `sendPing`.
+    @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
+    func request(_ request: WebSocketRequest, didCompletePingWithResult result: WebSocketRequest.PingResult, isAutomatic: Bool)
     #endif
 }
 
@@ -386,6 +391,8 @@ extension EventMonitor {
     public func request<Value: Sendable, Failure: Error>(_ request: WebSocketRequest,
                                                          didFailToSendMessage value: Value,
                                                          dueToError error: WebSocketRequest.SendError<Failure>) {}
+    @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
+    public func request(_ request: WebSocketRequest, didCompletePingWithResult result: WebSocketRequest.PingResult, isAutomatic: Bool) {}
     #endif
 }
 
@@ -715,6 +722,11 @@ public final class CompositeEventMonitor: EventMonitor {
                                                          didFailToSendMessage value: Value,
                                                          dueToError error: WebSocketRequest.SendError<Failure>) {
         performEvent { $0.request(request, didFailToSendMessage: value, dueToError: error) }
+    }
+
+    @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
+    public func request(_ request: WebSocketRequest, didCompletePingWithResult result: WebSocketRequest.PingResult, isAutomatic: Bool) {
+        performEvent { $0.request(request, didCompletePingWithResult: result, isAutomatic: isAutomatic) }
     }
     #endif
 }

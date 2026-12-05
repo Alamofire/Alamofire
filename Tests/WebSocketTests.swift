@@ -1012,22 +1012,124 @@ struct WebSocketTests {
     }
 
     @Test
-    func automaticPingTimeoutsCancelRequest() async {
+    func automaticPingIntervalDefaultsTo25Seconds() {
+        // Given, When
+        let automaticPing = WebSocketRequest.Configuration.AutomaticPing()
+
+        // Then
+        #expect(automaticPing.interval == .seconds(25))
+    }
+
+    @Test
+    func pingResultsAreReportedToEventMonitors() async {
+        // Given
+        let monitor = PingRecordingMonitor()
+        let session = stored(Session.independent(startRequestsImmediately: false, eventMonitors: [monitor]))
+        let request = session.webSocketRequest(.websocketEcho)
+        let unconnectedRequest = session.webSocketRequest(.websocketEcho, interceptor: ConnectionGate())
+
+        // When
+        _ = await request.sendPing()
+        request.resume()
+        _ = await request.sendPing()
+        unconnectedRequest.resume()
+        await withCheckedContinuation { continuation in
+            unconnectedRequest.sendPing { _ in continuation.resume() }
+            unconnectedRequest.cancel()
+        }
+        await monitor.queue.pendingWork()
+        await request.cancelAndWaitForFinish()
+
+        // Then
+        #expect(monitor.results.read { $0 } == ["unsent", "pong", "lost"])
+    }
+
+    @Test
+    func automaticPingResultsAreReportedToEventMonitors() async {
+        // Given
+        let monitor = PingRecordingMonitor()
+        let session = stored(Session.independent(eventMonitors: [monitor]))
+        // The server closes the connection once it receives 3 pings.
+        let automaticPing = WebSocketRequest.Configuration.AutomaticPing(interval: .milliseconds(10),
+                                                                         timeout: .seconds(5),
+                                                                         unansweredPingAction: .keepWaiting)
+        let request = session.webSocketRequest(.websocketPings(count: 3), configuration: .init(automaticPing: automaticPing))
+
+        // When
+        _ = await request.streamingMessageEvents().collect()
+        await monitor.queue.pendingWork()
+
+        // Then
+        let results = monitor.results.read { $0 }
+        #expect(results.prefix(3) == ["automatic pong", "automatic pong", "automatic pong"], "Recorded \(results).")
+        #expect(results.allSatisfy { $0.hasPrefix("automatic") })
+    }
+
+    @Test
+    func automaticPingTimeoutsFailRequest() async {
+        // Given
+        let monitor = CloseRecordingMonitor()
+        let session = stored(Session.independent(eventMonitors: [monitor]))
+        let automaticPing = WebSocketRequest.Configuration.AutomaticPing(interval: .milliseconds(10),
+                                                                         timeout: .milliseconds(50),
+                                                                         failureAction: .failRequest(count: 2),
+                                                                         unansweredPingAction: .keepWaiting)
+
+        let request = session.webSocketRequest(.websocketPings(count: 100, pongDelay: 2000),
+                                               configuration: .init(automaticPing: automaticPing))
+
+        // When
+        let events = await request.streamingMessageEvents().collect()
+
+        // Then
+        #expect(events == [.connected, .completed(error: .nonNil)])
+        #expect(request.error?.pingFailure == WebSocketRequest.PingFailure(consecutiveFailures: 2))
+        #expect(!request.isCancelled)
+        #expect(monitor.closeCodes.read { $0 }.isEmpty)
+    }
+
+    @Test
+    func connectionFailuresTakePrecedenceOverPingFailures() {
+        // Given
+        let pingFailure = WebSocketRequest.PingFailure(consecutiveFailures: 2)
+        let connectionLost = AFError.sessionTaskFailed(error: URLError(.networkConnectionLost))
+        let cancelled = AFError.sessionTaskFailed(error: URLError(.cancelled))
+
+        // When
+        let afterConnectionLoss = WebSocketRequest.reportedError(for: connectionLost, pingFailure: pingFailure, isClosed: false)
+        let afterCancellation = WebSocketRequest.reportedError(for: cancelled, pingFailure: pingFailure, isClosed: false)
+        let afterClose = WebSocketRequest.reportedError(for: cancelled, pingFailure: nil, isClosed: true)
+        let withoutPingFailure = WebSocketRequest.reportedError(for: cancelled, pingFailure: nil, isClosed: false)
+
+        // Then
+        #expect((afterConnectionLoss?.underlyingError as? URLError)?.code == .networkConnectionLost)
+        #expect(afterCancellation?.pingFailure == pingFailure)
+        #expect(afterClose == nil)
+        #expect((withoutPingFailure?.underlyingError as? URLError)?.code == .cancelled)
+    }
+
+    @Test
+    func requestsFailedByAutomaticPingsCanBeRetried() async {
         // Given
         let session = stored(Session.independent())
         let automaticPing = WebSocketRequest.Configuration.AutomaticPing(interval: .milliseconds(10),
                                                                          timeout: .milliseconds(50),
-                                                                         failureAction: .cancelRequest(count: 2),
+                                                                         failureAction: .failRequest(count: 1),
                                                                          unansweredPingAction: .keepWaiting)
+        let retrier = Retrier { request, _, error, completion in
+            completion(request.retryCount == 0 && error.asAFError?.pingFailure != nil ? .retry : .doNotRetry)
+        }
+        let request = session.webSocketRequest(.websocketPings(count: 100, pongDelay: 2000),
+                                               configuration: .init(automaticPing: automaticPing),
+                                               interceptor: retrier)
 
         // When
-        let events = await session.webSocketRequest(.websocketPings(count: 100, pongDelay: 2000),
-                                                    configuration: .init(automaticPing: automaticPing))
-            .streamingMessageEvents()
-            .collect()
+        let events = await request.streamingMessageEvents().collect()
 
         // Then
-        #expect(events == [.connected, .completed(error: .nonNil)])
+        #expect(events == [.connected, .connected, .completed(error: .nonNil)])
+        #expect(request.retryCount == 1)
+        #expect(request.error?.pingFailure == WebSocketRequest.PingFailure(consecutiveFailures: 1))
     }
 
     @Test(.timeLimit(seconds: 60))
@@ -1037,7 +1139,7 @@ struct WebSocketTests {
         // Without a timeout, pongs are delayed far longer than the interval, as for a half-open connection.
         let automaticPing = WebSocketRequest.Configuration.AutomaticPing(interval: .milliseconds(10),
                                                                          timeout: nil,
-                                                                         failureAction: .cancelRequest(count: 1))
+                                                                         failureAction: .failRequest(count: 1))
         let request = session.webSocketRequest(.websocketPings(count: 1000, pongDelay: 60_000),
                                                configuration: .init(automaticPing: automaticPing))
 
@@ -1046,17 +1148,17 @@ struct WebSocketTests {
 
         // Then
         #expect(events == [.connected, .completed(error: .nonNil)])
-        #expect(request.isCancelled)
+        #expect(request.error?.pingFailure == WebSocketRequest.PingFailure(consecutiveFailures: 1))
     }
 
     @Test
     func unansweredAutomaticPingKeepsWaitingForLatePong() async {
         // Given
         let session = stored(Session.independent())
-        // Pongs arrive after the interval, which would cancel the request if late pongs were failed.
+        // Pongs arrive after the interval, which would fail the request if late pongs were failed.
         let automaticPing = WebSocketRequest.Configuration.AutomaticPing(interval: .milliseconds(1),
                                                                          timeout: nil,
-                                                                         failureAction: .cancelRequest(count: 1),
+                                                                         failureAction: .failRequest(count: 1),
                                                                          unansweredPingAction: .keepWaiting)
         let request = session.webSocketRequest(.websocketPings(count: 2, pongDelay: 50),
                                                configuration: .init(automaticPing: automaticPing))
@@ -1066,7 +1168,7 @@ struct WebSocketTests {
 
         // Then
         #expect(events == [.connected, .disconnected(closeCode: .goingAway, reason: nil), .completed(error: .nil)])
-        #expect(!request.isCancelled)
+        #expect(request.error == nil)
     }
 
     @Test
@@ -1536,7 +1638,7 @@ struct WebSocketTests {
         // delayed, so the inflight ping fails along with the connection.
         let automaticPing = WebSocketRequest.Configuration.AutomaticPing(interval: .milliseconds(1),
                                                                          timeout: nil,
-                                                                         failureAction: .cancelRequest(count: 1),
+                                                                         failureAction: .failRequest(count: 1),
                                                                          unansweredPingAction: .keepWaiting)
         let request = session.webSocketRequest(.websocketPings(count: 1, pongDelay: 5000, drop: true),
                                                configuration: .init(automaticPing: automaticPing))
@@ -1552,12 +1654,12 @@ struct WebSocketTests {
     }
 
     @Test
-    func failedAutomaticPingFromDroppedConnectionDoesNotCancelRetriedRequest() async {
+    func failedAutomaticPingFromDroppedConnectionDoesNotFailRetriedRequest() async {
         // Given
         let session = stored(Session.independent())
         let automaticPing = WebSocketRequest.Configuration.AutomaticPing(interval: .milliseconds(1),
                                                                          timeout: nil,
-                                                                         failureAction: .cancelRequest(count: 1),
+                                                                         failureAction: .failRequest(count: 1),
                                                                          unansweredPingAction: .keepWaiting)
         let retrier = Retrier { request, _, _, completion in
             completion(request.retryCount == 0 ? .retry : .doNotRetry)
@@ -1577,14 +1679,14 @@ struct WebSocketTests {
     }
 
     @Test
-    func failedAutomaticPingAfterServerCloseDoesNotCancelRequest() async {
+    func failedAutomaticPingAfterServerCloseDoesNotFailRequest() async {
         // Given
         let session = stored(Session.independent())
         // The server closes on receipt of the first ping, while its pong is delayed, so the ping fails after the
         // server has already disconnected.
         let automaticPing = WebSocketRequest.Configuration.AutomaticPing(interval: .milliseconds(1),
                                                                          timeout: nil,
-                                                                         failureAction: .cancelRequest(count: 1),
+                                                                         failureAction: .failRequest(count: 1),
                                                                          unansweredPingAction: .keepWaiting)
         let request = session.webSocketRequest(.websocketPings(count: 1, pongDelay: 5000),
                                                configuration: .init(automaticPing: automaticPing))
@@ -1660,14 +1762,14 @@ struct WebSocketTests {
     }
 
     @Test
-    func suspendingWithInflightAutomaticPingDoesNotCancelRequest() async throws {
+    func suspendingWithInflightAutomaticPingDoesNotFailRequest() async throws {
         // Given
         let session = stored(Session.independent())
         // Pongs are never sent, so an automatic ping is always inflight, and only times out if its timeout elapses while
         // resumed. The timeout leaves a wide margin for suspending after the socket connects, even on a loaded machine.
         let automaticPing = WebSocketRequest.Configuration.AutomaticPing(interval: .milliseconds(1),
                                                                          timeout: .milliseconds(500),
-                                                                         failureAction: .cancelRequest(count: 1),
+                                                                         failureAction: .failRequest(count: 1),
                                                                          unansweredPingAction: .keepWaiting)
         let request = session.webSocketRequest(.websocketPings(count: 1000, pongDelay: 60_000),
                                                configuration: .init(automaticPing: automaticPing))
@@ -1824,16 +1926,17 @@ struct WebSocketTests {
     func pingTimeoutsArePausedWhileAMessageIsParked() async throws {
         // Given
         let session = stored(Session.independent())
-        let request = session.webSocketRequest(.websocketEcho)
+        // Everything is sent once the delayed connection opens, so the ping's timeout starts before the first echo is
+        // parked. More messages are echoed behind it than URLSession reads ahead, or the socket buffers hold, so the pong
+        // isn't read until they're received.
+        let request = session.webSocketRequest(.websocketEcho(openDelay: 50))
         request.resume()
+        request.send("first", queue: .global()) { _ in }
+        for _ in 0..<640 {
+            request.send(.data(Data(count: 16_000)), queue: .global()) { _ in }
+        }
 
         // When
-        // The first echo is parked after the ping is sent. Enough messages are echoed behind it that the pong isn't read
-        // until they're received.
-        request.send("first", queue: .global()) { _ in }
-        for _ in 0..<2000 {
-            request.send(.data(Data(count: 1000)), queue: .global()) { _ in }
-        }
         async let pingResult = request.sendPing(timeout: .milliseconds(100))
         let didPark = await request.waitForReceivingToPause()
         try await Task.sleep(for: .milliseconds(300))
@@ -2705,6 +2808,24 @@ final class CloseRecordingMonitor: EventMonitor, Sendable {
     }
 }
 
+/// `EventMonitor` which records the result of each ping, prefixed with "automatic" for automatic pings.
+@available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
+final class PingRecordingMonitor: EventMonitor, Sendable {
+    let queue = DispatchQueue(label: "org.alamofire.tests.pingRecordingMonitor")
+    let results = Protected<[String]>([])
+
+    func request(_ request: WebSocketRequest, didCompletePingWithResult result: WebSocketRequest.PingResult, isAutomatic: Bool) {
+        let description = switch result {
+        case .pong: "pong"
+        case .error: "error"
+        case .timedOut: "timedOut"
+        case .unsent: "unsent"
+        case .lost: "lost"
+        }
+        results.write { $0.append(isAutomatic ? "automatic \(description)" : description) }
+    }
+}
+
 /// `EventMonitor` which counts received messages and signals when requests finish.
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
 final class MessageCountingMonitor: EventMonitor, Sendable {
@@ -2772,6 +2893,15 @@ extension StreamOf.Iterator where Element == WebSocketRequest.Event<URLSessionWe
         }
 
         return nil
+    }
+}
+
+extension AFError {
+    /// The `WebSocketRequest.PingFailure` the instance reports, if any.
+    var pingFailure: WebSocketRequest.PingFailure? {
+        guard case let .responseValidationFailed(.customValidationFailed(error)) = self else { return nil }
+
+        return error as? WebSocketRequest.PingFailure
     }
 }
 

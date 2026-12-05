@@ -270,5 +270,10 @@ public final class NSLoggingEventMonitor: EventMonitor {
                                                          dueToError error: WebSocketRequest.SendError<Failure>) {
         NSLog("%@", "Request: \(request), didFailToSendMessage: \(value), dueToError: \(error)")
     }
+
+    @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
+    public func request(_ request: WebSocketRequest, didCompletePingWithResult result: WebSocketRequest.PingResult, isAutomatic: Bool) {
+        NSLog("%@", "Request: \(request), didCompletePingWithResult: \(result), isAutomatic: \(isAutomatic)")
+    }
     #endif
 }

@@ -108,8 +108,12 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
                 case `continue`
                 /// Stop automatic pings after `count` consecutive failures.
                 case stopAutomaticPing(count: Int)
-                /// Cancel `WebSocketRequest` after `count` consecutive failures.
-                case cancelRequest(count: Int)
+                /// Fail the `WebSocketRequest` after `count` consecutive failures, cancelling its
+                /// `URLSessionWebSocketTask` without sending a close frame, as the server isn't responding. The
+                /// instance completes with a `PingFailure`, as
+                /// `AFError.responseValidationFailed(reason: .customValidationFailed(error:))`, unless the connection
+                /// fails with its own error first. The instance isn't cancelled, so a `RequestRetrier` can retry it.
+                case failRequest(count: Int)
             }
 
             /// Action to take when a ping hasn't received a pong by the time the next ping would be sent.
@@ -143,7 +147,8 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
             /// - Parameters:
             ///   - interval:             `Duration` between receiving a pong, or a ping failing, and sending the next
             ///                           ping. Values below 1 millisecond are treated as 1 millisecond. Defaults to
-            ///                           `.seconds(5)`.
+            ///                           `.seconds(25)`, which keeps the connection from appearing idle to proxies and
+            ///                           load balancers without keeping a cellular radio constantly active.
             ///   - timeout:              `Duration` to wait for each pong before the ping is considered failed. Time
             ///                           spent suspended doesn't count toward the timeout. `nil` by default, which
             ///                           waits according to `unansweredPingAction`.
@@ -151,7 +156,7 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
             ///   - unansweredPingAction: `UnansweredPingAction` to take when a ping is still awaiting its pong once
             ///                           `interval` has elapsed since it was sent. `.fail` by default, so a connection
             ///                           which stops responding is detected even without a `timeout`.
-            public init(interval: Duration = .seconds(5),
+            public init(interval: Duration = .seconds(25),
                         timeout: Duration? = nil,
                         failureAction: FailureAction = .continue,
                         unansweredPingAction: UnansweredPingAction = .fail) {
@@ -317,6 +322,13 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         }
     }
 
+    /// Error produced when automatic pings fail with `Configuration.AutomaticPing.FailureAction.failRequest(count:)`,
+    /// reported as `AFError.responseValidationFailed(reason: .customValidationFailed(error:))`.
+    public struct PingFailure: Error, Equatable, Sendable {
+        /// Number of consecutive automatic pings which failed.
+        public let consecutiveFailures: Int
+    }
+
     /// Result of sending a ping.
     public enum PingResult: Sendable {
         /// Pong received from the server.
@@ -346,6 +358,8 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
     struct PendingPing {
         let queue: DispatchQueue
         let timeout: Duration?
+        /// Whether the ping was sent by `Configuration.automaticPing`, rather than `sendPing`.
+        let isAutomatic: Bool
         let handler: @Sendable (_ result: PingResult) -> Void
         /// Whether the ping has been handed to the `URLSessionWebSocketTask`.
         var isSent = false
@@ -419,6 +433,9 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         var pausedReceiveSocket: URLSessionWebSocketTask?
         /// Whether the current `URLSessionWebSocketTask` has connected and not yet disconnected.
         var isConnected = false
+        /// Set when automatic pings fail the current `URLSessionWebSocketTask`, and reported as its error unless it
+        /// fails with its own.
+        var pingFailure: PingFailure?
         var automaticPingTimerItem: DispatchWorkItem?
         /// Identifies the active automatic ping chain, so stale chains (e.g. from a previous connection) stop.
         var automaticPingChainID: UUID?
@@ -515,7 +532,10 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
 
     override func didCreateTask(_ task: URLSessionTask) {
         // A new task hasn't connected yet, so pending messages and pings must wait for its `didConnect`.
-        socketMutableState.write { $0.isConnected = false }
+        socketMutableState.write { socketMutableState in
+            socketMutableState.isConnected = false
+            socketMutableState.pingFailure = nil
+        }
 
         super.didCreateTask(task)
 
@@ -532,14 +552,29 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         // A completed task is no longer connected, even if it never received a close frame (e.g. the connection was
         // dropped). Pending work waits for a retried task to connect, and the automatic ping chain for this task stops,
         // so its failing pings can't cancel the request while it's retried.
-        socketMutableState.write { socketMutableState in
+        let pingFailure = socketMutableState.write { socketMutableState in
             socketMutableState.isConnected = false
             socketMutableState.cancelAutomaticPing()
+            return socketMutableState.pingFailure
         }
 
-        // Closing a socket which hasn't connected yet completes its task with a cancellation error, which isn't an
-        // error from the user's perspective.
-        super.didCompleteTask(task, with: isClosed && error.isCancellation ? nil : error)
+        super.didCompleteTask(task, with: Self.reportedError(for: error, pingFailure: pingFailure, isClosed: isClosed))
+    }
+
+    /// The error to report for a completed task, given the `PingFailure` which cancelled it, if any, and whether the
+    /// instance was closed.
+    static func reportedError(for error: AFError?, pingFailure: PingFailure?, isClosed: Bool) -> AFError? {
+        if let pingFailure, error == nil || error.isCancellation {
+            // The task was cancelled for failed pings, so report them. Any other error is the connection's own failure,
+            // which takes precedence.
+            .responseValidationFailed(reason: .customValidationFailed(error: pingFailure))
+        } else if isClosed, error.isCancellation {
+            // Closing a socket which hasn't connected yet completes its task with a cancellation error, which isn't an
+            // error from the user's perspective.
+            nil
+        } else {
+            error
+        }
     }
 
     func didClose(sending closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
@@ -754,7 +789,10 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
             let item = DispatchWorkItem { [weak self] in
                 guard let self else { return }
 
-                sendPing(timeout: configuration.effectiveTimeout, respondingOn: underlyingQueue) { [weak self] response in
+                sendPing(id: UUID(),
+                         timeout: configuration.effectiveTimeout,
+                         respondingOn: underlyingQueue,
+                         isAutomatic: true) { [weak self] response in
                     guard let self else { return }
 
                     switch response {
@@ -769,11 +807,11 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
                             if failureCount < count {
                                 scheduleAutomaticPing(configuration: configuration, chainID: chainID, failureCount: failureCount)
                             }
-                        case let .cancelRequest(count):
+                        case let .failRequest(count):
                             if failureCount < count {
                                 scheduleAutomaticPing(configuration: configuration, chainID: chainID, failureCount: failureCount)
                             } else {
-                                cancelForFailedAutomaticPing(chainID: chainID)
+                                failForFailedAutomaticPings(chainID: chainID, consecutiveFailures: failureCount)
                             }
                         }
                     case .unsent:
@@ -793,12 +831,16 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         }
     }
 
-    /// Cancels the instance due to automatic ping failures, only if the failures came from the current chain. A ping
+    /// Fails the current task due to automatic ping failures, only if the failures came from the current chain. A ping
     /// from a stopped chain, e.g. one for a task which has since completed, may fail after the request has been retried.
-    private func cancelForFailedAutomaticPing(chainID: UUID) {
-        guard socketMutableState.read({ $0.automaticPingChainID == chainID }) else { return }
+    private func failForFailedAutomaticPings(chainID: UUID, consecutiveFailures: Int) {
+        withBothStates { mutableState, socketMutableState in
+            guard socketMutableState.automaticPingChainID == chainID, let socket = mutableState.socket else { return }
 
-        cancel()
+            socketMutableState.pingFailure = PingFailure(consecutiveFailures: consecutiveFailures)
+            // The server isn't responding, so there's no point sending a close frame.
+            socket.cancel()
+        }
     }
 
     /// Ensure all access to both states uses the same lock ordering to prevent deadlocks.
@@ -1075,14 +1117,16 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
     private func sendPing(id: UUID,
                           timeout: Duration?,
                           respondingOn queue: DispatchQueue,
+                          isAutomatic: Bool = false,
                           onResponse: @escaping @Sendable (PingResult) -> Void) {
         let socket: URLSessionWebSocketTask? = withBothStates { mutableState, socketMutableState in
             guard acceptsPendingWork(mutableState) else {
+                mutableState.eventMonitor?.request(self, didCompletePingWithResult: .unsent, isAutomatic: isAutomatic)
                 queue.async { onResponse(.unsent) }
                 return nil
             }
 
-            var ping = PendingPing(queue: queue, timeout: timeout, handler: onResponse)
+            var ping = PendingPing(queue: queue, timeout: timeout, isAutomatic: isAutomatic, handler: onResponse)
 
             // Not connected yet, hold the ping until `didConnect`.
             guard socketMutableState.isConnected, let socket = mutableState.socket else {
@@ -1134,6 +1178,7 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         guard let ping = socketMutableState.write({ $0.pings.removeValue(forKey: id) }) else { return }
 
         ping.timer?.cancel()
+        eventMonitor?.request(self, didCompletePingWithResult: result, isAutomatic: ping.isAutomatic)
         let handler = ping.handler
         ping.queue.async { handler(result) }
     }
@@ -1239,6 +1284,7 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
 
         for ping in pings {
             ping.timer?.cancel()
+            eventMonitor?.request(self, didCompletePingWithResult: .lost, isAutomatic: ping.isAutomatic)
             let handler = ping.handler
             ping.queue.async { handler(.lost) }
         }
