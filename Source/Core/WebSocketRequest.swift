@@ -31,7 +31,8 @@ import Foundation
 public final class WebSocketRequest: Request, @unchecked Sendable {
     enum IncomingEvent {
         case connected(protocol: String?)
-        case receivedMessage(URLSessionWebSocketTask.Message)
+        /// `weight` is the message's contribution to each handler's buffer level, or `0` without a `BufferLimit`.
+        case receivedMessage(URLSessionWebSocketTask.Message, weight: Int)
         case disconnected(closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?)
         case completed(Completion)
     }
@@ -57,6 +58,14 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
             /// - Note: This is always the last event delivered, after every accepted send has completed.
             ///
             case completed(Completion)
+
+            /// Whether the event was produced by a received message.
+            var isMessage: Bool {
+                switch self {
+                case .receivedMessage, .decoderFailed: true
+                case .connected, .disconnected, .completed: false
+                }
+            }
         }
 
         /// `WebSocketRequest` which produced the event. Held weakly, so `nil` if the instance has been released.
@@ -199,18 +208,112 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         public var maximumMessageSize: Int
         /// `AutomaticPing` used once connected. `nil` if automatic pings aren't sent.
         public var automaticPing: AutomaticPing?
+        /// `BufferLimit` at which the instance stops receiving until stream handlers catch up. `nil` if receiving is
+        /// never paused.
+        public var bufferLimit: BufferLimit?
 
         /// Creates an instance.
         ///
         /// - Parameters:
-        ///   - protocols:          Subprotocols to request. Empty by default.
-        ///   - maximumMessageSize: Maximum size, in bytes, of a received message. 1 MiB (`1_048_576`) by default.
-        ///   - automaticPing:      `AutomaticPing` to use once connected. `nil` by default, which sends no automatic
-        ///                         pings.
-        public init(protocols: [String] = [], maximumMessageSize: Int = 1_048_576, automaticPing: AutomaticPing? = nil) {
+        ///   - protocols:               Subprotocols to request. Empty by default.
+        ///   - maximumMessageSize:      Maximum size, in bytes, of a received message. 1 MiB (`1_048_576`) by default.
+        ///   - automaticPing:           `AutomaticPing` to use once connected. `nil` by default, which sends no
+        ///                              automatic pings.
+        ///   - bufferLimit:             `BufferLimit` at which receiving pauses until stream handlers catch up. `nil`
+        ///                              by default, which never pauses receiving.
+        public init(protocols: [String] = [],
+                    maximumMessageSize: Int = 1_048_576,
+                    automaticPing: AutomaticPing? = nil,
+                    bufferLimit: BufferLimit? = nil) {
             self.protocols = protocols
             self.maximumMessageSize = maximumMessageSize
             self.automaticPing = automaticPing
+            self.bufferLimit = bufferLimit
+        }
+    }
+
+    /// Limit on the received messages each stream handler may have buffered, using high and low watermarks. Once any
+    /// handler's buffer reaches the high watermark, the instance stops receiving, letting TCP flow control slow the
+    /// server. Receiving resumes once every handler's buffer drops below the low watermark.
+    ///
+    /// A message is buffered from when it's received until the handler's closure returns or, for `StreamOf`s, until the
+    /// stream's iterator returns it. Messages dropped by a stream's `BufferingPolicy` aren't buffered, and a stream
+    /// which stops being iterated no longer counts once it's released.
+    ///
+    /// - Note: Pongs and close frames sent by the server after the buffered messages aren't processed while receiving is
+    ///         paused, so ping timeouts are paused as well, and closes are reported once the messages before them have
+    ///         been received.
+    public struct BufferLimit: Sendable {
+        enum Unit: Sendable {
+            case messages
+            case bytes
+        }
+
+        let unit: Unit
+        let high: Int
+        let low: Int
+
+        private init(unit: Unit, high: Int, low: Int?) {
+            self.unit = unit
+            self.high = max(high, 1)
+            self.low = min(max(low ?? high / 2, 1), self.high)
+        }
+
+        /// Creates a `BufferLimit` counting buffered messages.
+        ///
+        /// - Parameters:
+        ///   - high: Number of buffered messages at which receiving pauses. Values less than `1` are treated as `1`.
+        ///   - low:  Number of buffered messages below which receiving resumes, clamped to `1...high`. Half of `high` by
+        ///           default.
+        ///
+        /// - Returns:  The `BufferLimit`.
+        public static func messages(high: Int, low: Int? = nil) -> Self {
+            Self(unit: .messages, high: high, low: low)
+        }
+
+        /// Creates a `BufferLimit` counting the size of buffered messages: the byte count of `.data` messages and the
+        /// UTF-8 byte count of `.string` messages, with every message counting as at least one byte. Messages are
+        /// counted at their received size, even when a handler decodes them into larger or smaller values.
+        ///
+        /// - Parameters:
+        ///   - high: Number of buffered bytes at which receiving pauses. Values less than `1` are treated as `1`.
+        ///   - low:  Number of buffered bytes below which receiving resumes, clamped to `1...high`. Half of `high` by
+        ///           default.
+        ///
+        /// - Returns:  The `BufferLimit`.
+        public static func bytes(high: Int, low: Int? = nil) -> Self {
+            Self(unit: .bytes, high: high, low: low)
+        }
+
+        /// The amount `message` adds to a handler's buffer level. Always at least `1`, so every message is tracked.
+        func weight(of message: URLSessionWebSocketTask.Message) -> Int {
+            switch unit {
+            case .messages:
+                return 1
+            case .bytes:
+                let size = switch message {
+                case let .data(data): data.count
+                case let .string(string): string.utf8.count
+                @unknown default: 1
+                }
+                return max(size, 1)
+            }
+        }
+    }
+
+    /// Releases a delivered event's share of its handler's buffer, or otherwise marks it delivered, when called.
+    struct DeliveryReceipt: Sendable {
+        /// Buffer weight of the delivered message, or `0` for other events.
+        let weight: Int
+        private let onDelivery: @Sendable (_ weight: Int) -> Void
+
+        init(weight: Int, onDelivery: @escaping @Sendable (_ weight: Int) -> Void) {
+            self.weight = weight
+            self.onDelivery = onDelivery
+        }
+
+        func callAsFunction() {
+            onDelivery(weight)
         }
     }
 
@@ -279,16 +382,35 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
             case encoded(URLSessionWebSocketTask.Message)
         }
 
-        let id: UUID
+        let id: MessageID
         var state: State
         /// Calls the caller's completion handler and event monitor, then leaves `sendGroup`. Must only be called once.
         let complete: @Sendable (_ outcome: MessageOutcome) -> Void
     }
 
+    /// Identifies a `PendingMessage`. Assigned in increasing order by `SocketMutableState.nextMessageID()`.
+    typealias MessageID = UInt64
+
+    struct Handler {
+        let id: UUID
+        /// Produces the handler's event from an `IncomingEvent` and dispatches it to the handler's queue. Called on
+        /// `serializationQueue`.
+        let process: @Sendable (_ event: IncomingEvent, _ receipt: DeliveryReceipt?) -> Void
+        /// Releases the weight of consumed messages. Created once per handler, so receipts don't allocate per message.
+        let onConsumption: @Sendable (_ weight: Int) -> Void
+        /// Total weight of the messages delivered to the handler which haven't been consumed. Only counted with a
+        /// `BufferLimit`.
+        var bufferLevel = 0
+    }
+
     struct SocketMutableState {
         /// Accepted messages which haven't been handed to the socket, in send order.
         var messages = MessageQueue()
-        var handlers: [@Sendable (_ event: IncomingEvent) -> Void] = []
+        /// Most recently assigned `MessageID`. Preserved by `resetReturningPendingWork()`, so IDs are never reused.
+        var lastMessageID: MessageID = 0
+        var handlers: [Handler] = []
+        /// Socket whose receive loop is paused because a handler reached the `BufferLimit`'s high watermark.
+        var pausedReceiveSocket: URLSessionWebSocketTask?
         /// Whether the current `URLSessionWebSocketTask` has connected and not yet disconnected.
         var isConnected = false
         var automaticPingTimerItem: DispatchWorkItem?
@@ -576,10 +698,7 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
 
             socketMutableState.isConnected = true
 
-            for handler in socketMutableState.handlers {
-                // Saved handler calls out to serializationQueue immediately, then to handler's queue.
-                handler(.connected(protocol: `protocol`))
-            }
+            deliver(.connected(protocol: `protocol`), to: socketMutableState.handlers)
 
             // Send messages while holding the lock so they're handed to the socket in order, before any new sends.
             if let socket = mutableState.socket {
@@ -700,20 +819,48 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         let eventMonitor = withBothStates { mutableState, socketMutableState in
             socketMutableState.isConnected = false
             socketMutableState.cancelAutomaticPing()
-            for handler in socketMutableState.handlers {
-                // Saved handler calls out to serializationQueue immediately, then to handler's queue.
-                handler(.disconnected(closeCode: closeCode, reason: reason))
-            }
+            deliver(.disconnected(closeCode: closeCode, reason: reason), to: socketMutableState.handlers)
             return mutableState.eventMonitor
         }
 
         eventMonitor?.request(self, didDisconnectWithCloseCode: closeCode, reason: reason)
     }
 
-    private func startListening() {
-        guard let socket = mutableState.read(\.socket) else { return }
+    /// Delivers `event` to `handlers` with a single dispatch to `serializationQueue`, where each handler processes it in
+    /// turn before dispatching to its own queue. Must be called while holding the `socketMutableState` lock, so events
+    /// are enqueued in the order they occur.
+    private func deliver(_ event: IncomingEvent, to handlers: [Handler]) {
+        guard !handlers.isEmpty else { return }
 
-        listen(to: socket)
+        serializationQueue.async {
+            for handler in handlers {
+                let receipt: DeliveryReceipt? = if case let .receivedMessage(_, weight) = event, weight > 0 {
+                    DeliveryReceipt(weight: weight, onDelivery: handler.onConsumption)
+                } else {
+                    nil
+                }
+                handler.process(event, receipt)
+            }
+        }
+    }
+
+    private func startListening() {
+        let socket: URLSessionWebSocketTask? = withBothStates { mutableState, socketMutableState in
+            guard let socket = mutableState.socket else { return nil }
+
+            // A previous task's paused receive loop doesn't carry over, but handlers still at their limit pause the new one.
+            let wasPaused = socketMutableState.pausedReceiveSocket != nil
+            socketMutableState.pausedReceiveSocket = nil
+            if pauseReceivingIfNeeded(on: socket, &mutableState, &socketMutableState) { return nil }
+
+            if wasPaused, mutableState.state == .resumed {
+                resumePingTimeouts(&socketMutableState)
+            }
+
+            return socket
+        }
+
+        socket.map(listen(to:))
     }
 
     /// Receives the next message from `socket`, re-arming only while `socket` is still the instance's current task, so a
@@ -726,18 +873,89 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
 
             eventMonitor?.request(self, didReceiveMessage: message)
 
-            let isCurrentSocket = withBothStates { mutableState, socketMutableState in
-                for handler in socketMutableState.handlers {
-                    // Saved handler calls out to serializationQueue immediately, then to handler's queue.
-                    handler(.receivedMessage(message))
+            let weight = configuration.bufferLimit?.weight(of: message) ?? 0
+            let shouldListen = withBothStates { mutableState, socketMutableState in
+                if weight > 0 {
+                    for index in socketMutableState.handlers.indices {
+                        socketMutableState.handlers[index].bufferLevel += weight
+                    }
                 }
+                self.deliver(.receivedMessage(message, weight: weight), to: socketMutableState.handlers)
 
-                return mutableState.socket === socket
+                guard mutableState.socket === socket else { return false }
+
+                return !self.pauseReceivingIfNeeded(on: socket, &mutableState, &socketMutableState)
             }
 
-            if isCurrentSocket {
+            if shouldListen {
                 listen(to: socket)
             }
+        }
+    }
+
+    /// Pauses receiving on `socket`, and the timeouts of sent pings, if any handler has reached the `BufferLimit`'s high
+    /// watermark. Returns whether receiving is paused. Must be called while holding both locks.
+    private func pauseReceivingIfNeeded(on socket: URLSessionWebSocketTask,
+                                        _ mutableState: inout MutableState,
+                                        _ socketMutableState: inout SocketMutableState) -> Bool {
+        guard let limit = configuration.bufferLimit,
+              socketMutableState.handlers.contains(where: { $0.bufferLevel >= limit.high }) else { return false }
+
+        socketMutableState.pausedReceiveSocket = socket
+        // Pongs arrive in order with messages, so they can't be received until the buffered messages are.
+        pausePingTimeouts(&socketMutableState)
+        return true
+    }
+
+    /// Whether every handler's buffer has dropped below the `BufferLimit`'s low watermark, so receiving can resume.
+    /// Resuming at the low watermark, rather than just below the high one, avoids pausing and resuming for every message.
+    private func canResumeReceiving(_ socketMutableState: SocketMutableState) -> Bool {
+        guard socketMutableState.pausedReceiveSocket != nil else { return false }
+        guard let limit = configuration.bufferLimit else { return true }
+
+        return socketMutableState.handlers.allSatisfy { $0.bufferLevel < limit.low }
+    }
+
+    private func resumeReceivingIfPossible() {
+        let socket: URLSessionWebSocketTask? = withBothStates { mutableState, socketMutableState in
+            guard canResumeReceiving(socketMutableState), let socket = socketMutableState.pausedReceiveSocket else {
+                return nil
+            }
+
+            socketMutableState.pausedReceiveSocket = nil
+            if mutableState.state == .resumed {
+                resumePingTimeouts(&socketMutableState)
+            }
+
+            return mutableState.socket === socket ? socket : nil
+        }
+
+        socket.map(listen(to:))
+    }
+
+    private func didConsumeMessage(handlerID: UUID, weight: Int) {
+        let mayResume = socketMutableState.write { socketMutableState in
+            guard let index = socketMutableState.handlers.firstIndex(where: { $0.id == handlerID }) else { return false }
+
+            socketMutableState.handlers[index].bufferLevel -= weight
+            return canResumeReceiving(socketMutableState)
+        }
+
+        if mayResume {
+            resumeReceivingIfPossible()
+        }
+    }
+
+    /// Removes the handler for `id`, so it receives no further events and its buffered messages no longer pause
+    /// receiving.
+    private func removeHandler(_ id: UUID) {
+        let mayResume = socketMutableState.write { socketMutableState in
+            socketMutableState.handlers.removeAll { $0.id == id }
+            return canResumeReceiving(socketMutableState)
+        }
+
+        if mayResume {
+            resumeReceivingIfPossible()
         }
     }
 
@@ -856,8 +1074,10 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
                 // If the ping has already completed there's no entry to update.
                 guard socketMutableState.pings[id] != nil else { return }
 
-                // A ping sent while suspended, e.g. when connecting while suspended, starts with its timeout paused.
-                socketMutableState.pings[id]?.timer = mutableState.state == .suspended
+                // A ping sent while suspended, e.g. when connecting while suspended, or while receiving is paused, starts
+                // with its timeout paused.
+                let isPaused = arePingTimeoutsPaused(mutableState, socketMutableState)
+                socketMutableState.pings[id]?.timer = isPaused
                     ? .paused(remaining: timeout)
                     : startPingTimer(id, timeout: timeout)
             }
@@ -898,8 +1118,10 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
 
     private func pingDidTimeOut(_ id: UUID) {
         let isPaused = withBothStates { mutableState, socketMutableState in
-            // Suspended after the timeout elapsed but before pausing timeouts, so time out immediately once resumed.
-            guard mutableState.state == .suspended, socketMutableState.pings[id] != nil else { return false }
+            // Paused after the timeout elapsed but before pausing timeouts, so time out immediately once resumed.
+            guard arePingTimeoutsPaused(mutableState, socketMutableState), socketMutableState.pings[id] != nil else {
+                return false
+            }
 
             socketMutableState.pings[id]?.timer = .paused(remaining: .zero)
             return true
@@ -910,34 +1132,47 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         completePing(id, with: .timedOut)
     }
 
-    /// Pauses the timeouts of all sent pings, as pongs can't be received while the socket is suspended.
+    /// Whether ping timeouts are paused, as pongs can't be received while the socket is suspended or receiving is paused.
+    private func arePingTimeoutsPaused(_ mutableState: MutableState, _ socketMutableState: SocketMutableState) -> Bool {
+        mutableState.state == .suspended || socketMutableState.pausedReceiveSocket != nil
+    }
+
     private func pausePingTimeouts() {
         withBothStates { mutableState, socketMutableState in
             // Resumed again before pausing.
             guard mutableState.state == .suspended else { return }
 
-            let now = DispatchTime.now()
-            for (id, ping) in socketMutableState.pings {
-                guard case let .running(item, deadline) = ping.timer else { continue }
-
-                item.cancel()
-                let remaining = deadline > now ? deadline.uptimeNanoseconds - now.uptimeNanoseconds : 0
-                socketMutableState.pings[id]?.timer = .paused(remaining: .nanoseconds(Int64(clamping: remaining)))
-            }
+            pausePingTimeouts(&socketMutableState)
         }
     }
 
-    /// Resumes the timeouts of all sent pings paused by `pausePingTimeouts()`.
+    /// Pauses the timeouts of all sent pings. Must be called while holding both locks.
+    private func pausePingTimeouts(_ socketMutableState: inout SocketMutableState) {
+        let now = DispatchTime.now()
+        for (id, ping) in socketMutableState.pings {
+            guard case let .running(item, deadline) = ping.timer else { continue }
+
+            item.cancel()
+            let remaining = deadline > now ? deadline.uptimeNanoseconds - now.uptimeNanoseconds : 0
+            socketMutableState.pings[id]?.timer = .paused(remaining: .nanoseconds(Int64(clamping: remaining)))
+        }
+    }
+
     private func resumePingTimeouts() {
         withBothStates { mutableState, socketMutableState in
-            // Suspended again before resuming.
-            guard mutableState.state == .resumed else { return }
+            // Suspended again before resuming, or receiving is paused.
+            guard !arePingTimeoutsPaused(mutableState, socketMutableState) else { return }
 
-            for (id, ping) in socketMutableState.pings {
-                guard case let .paused(remaining) = ping.timer else { continue }
+            resumePingTimeouts(&socketMutableState)
+        }
+    }
 
-                socketMutableState.pings[id]?.timer = startPingTimer(id, timeout: remaining)
-            }
+    /// Resumes the timeouts of all sent pings paused by `pausePingTimeouts(_:)`. Must be called while holding both locks.
+    private func resumePingTimeouts(_ socketMutableState: inout SocketMutableState) {
+        for (id, ping) in socketMutableState.pings {
+            guard case let .paused(remaining) = ping.timer else { continue }
+
+            socketMutableState.pings[id]?.timer = startPingTimer(id, timeout: remaining)
         }
     }
 
@@ -1136,7 +1371,7 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
     public func send(_ message: URLSessionWebSocketTask.Message,
                      queue: DispatchQueue = .main,
                      completionHandler: @escaping @Sendable (_ result: Result<Void, SendError<Never>>) -> Void) {
-        send(id: UUID(), message, queue: queue, completionHandler: completionHandler)
+        send(id: nil, message, queue: queue, completionHandler: completionHandler)
     }
 
     /// Sends `value`, encoded using `encoder` and sent as a binary message, throwing on failure.
@@ -1250,17 +1485,18 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
                                             queue: DispatchQueue = .main,
                                             completionHandler: @escaping @Sendable (_ result: Result<Void, SendError<MessageEncoder.Failure>>) -> Void)
         where MessageEncoder: WebSocketMessageEncoder, MessageEncoder.Input == Value {
-        send(id: UUID(), value, using: encoder, queue: queue, completionHandler: completionHandler)
+        send(id: nil, value, using: encoder, queue: queue, completionHandler: completionHandler)
     }
 
     /// Starts a send using `send`, returning its result. Cancelling the calling `Task` loses the message if it hasn't
     /// been handed to the socket yet.
     private func _send<Failure: Error>(
-        _ send: (_ id: UUID,
+        _ send: (_ id: MessageID,
                  _ queue: DispatchQueue?,
                  _ completionHandler: @escaping @Sendable (_ result: Result<Void, SendError<Failure>>) -> Void) -> Void
     ) async -> Result<Void, SendError<Failure>> {
-        let messageID = UUID()
+        // Assigned before sending, unlike completion handler sends, so cancellation can find the message.
+        let messageID = socketMutableState.write { $0.nextMessageID() }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 // Resume directly from wherever the send completes, rather than hopping to a queue first.
@@ -1278,51 +1514,57 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         }
     }
 
-    private func send(id: UUID,
+    /// Sends `message` using `id`, or a new `MessageID` assigned when the message is accepted if `nil`.
+    private func send(id: MessageID?,
                       _ message: URLSessionWebSocketTask.Message,
                       queue: DispatchQueue?,
                       completionHandler: @escaping @Sendable (_ result: Result<Void, SendError<Never>>) -> Void) {
-        let pendingMessage = makePendingMessage(id: id, value: message, state: .encoded(message), queue: queue, completionHandler: completionHandler)
-        if let rejectedState = accept(pendingMessage) {
-            reject(rejectedState, value: message, queue: queue, completionHandler: completionHandler)
+        let complete = makeCompletion(value: message, queue: queue, completionHandler: completionHandler)
+        if case let .rejected(state) = accept(id: id, state: .encoded(message), complete: complete) {
+            reject(state, value: message, queue: queue, completionHandler: completionHandler)
         }
     }
 
-    private func send<Value, MessageEncoder>(id: UUID,
+    /// Sends `value` using `id`, or a new `MessageID` assigned when the message is accepted if `nil`.
+    private func send<Value, MessageEncoder>(id: MessageID?,
                                              _ value: Value,
                                              using encoder: MessageEncoder,
                                              queue: DispatchQueue?,
                                              completionHandler: @escaping @Sendable (_ result: Result<Void, SendError<MessageEncoder.Failure>>) -> Void)
         where MessageEncoder: WebSocketMessageEncoder, MessageEncoder.Input == Value {
-        let pendingMessage = makePendingMessage(id: id, value: value, state: .encoding, queue: queue, completionHandler: completionHandler)
-        if let rejectedState = accept(pendingMessage) {
-            reject(rejectedState, value: value, queue: queue, completionHandler: completionHandler)
+        let complete = makeCompletion(value: value, queue: queue, completionHandler: completionHandler)
+        let messageID: MessageID
+        switch accept(id: id, state: .encoding, complete: complete) {
+        case let .accepted(acceptedID):
+            messageID = acceptedID
+        case let .rejected(state):
+            reject(state, value: value, queue: queue, completionHandler: completionHandler)
             return
         }
 
         serializationQueue.async { [self] in
             // Skip encoding a message which was lost while waiting to be encoded.
-            guard socketMutableState.read({ $0.messages.contains(id) }) else { return }
+            guard socketMutableState.read({ $0.messages.contains(messageID) }) else { return }
 
             do throws(MessageEncoder.Failure) {
-                try didEncodeMessage(id, encoder.encode(value))
+                try didEncodeMessage(messageID, encoder.encode(value))
             } catch {
                 // A message lost during encoding has already been completed.
-                guard removeUnsentMessage(id) != nil else { return }
+                guard removeUnsentMessage(messageID) != nil else { return }
 
                 completeSend(.failure(.encoder(error)), value: value, queue: queue, completionHandler: completionHandler)
             }
         }
     }
 
-    private func makePendingMessage<Value: Sendable, Failure: Error>(
-        id: UUID,
+    /// Makes a `PendingMessage`'s `complete` closure. Made before taking the locks, so it isn't allocated while holding
+    /// them.
+    private func makeCompletion<Value: Sendable, Failure: Error>(
         value: Value,
-        state: PendingMessage.State,
         queue: DispatchQueue?,
         completionHandler: @escaping @Sendable (_ result: Result<Void, SendError<Failure>>) -> Void
-    ) -> PendingMessage {
-        PendingMessage(id: id, state: state) { [self] outcome in
+    ) -> @Sendable (_ outcome: MessageOutcome) -> Void {
+        { [self] outcome in
             switch outcome {
             case let .sent(message):
                 eventMonitor?.request(self, didSendMessage: message)
@@ -1335,21 +1577,30 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         }
     }
 
-    /// Adds `pendingMessage` to the messages to send, returning the state which prevented it from being added, if any.
-    private func accept(_ pendingMessage: PendingMessage) -> Request.State? {
+    private enum Acceptance {
+        case accepted(MessageID)
+        case rejected(Request.State)
+    }
+
+    /// Adds a message to the messages to send, using `id`, or a new `MessageID` if `nil`. Returns the message's ID, or
+    /// the state which prevented it from being added.
+    private func accept(id: MessageID?,
+                        state: PendingMessage.State,
+                        complete: @escaping @Sendable (_ outcome: MessageOutcome) -> Void) -> Acceptance {
         withBothStates { mutableState, socketMutableState in
             guard acceptsPendingWork(mutableState) else {
-                return mutableState.state.is(.resumed) ? .finished : mutableState.state
+                return .rejected(mutableState.state.is(.resumed) ? .finished : mutableState.state)
             }
 
+            let id = id ?? socketMutableState.nextMessageID()
             sendGroup.enter()
-            socketMutableState.messages.append(pendingMessage)
+            socketMutableState.messages.append(PendingMessage(id: id, state: state, complete: complete))
 
             if socketMutableState.isConnected, let socket = mutableState.socket {
                 sendEncodedMessages(&socketMutableState, on: socket)
             }
 
-            return nil
+            return .accepted(id)
         }
     }
 
@@ -1388,7 +1639,7 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         }
     }
 
-    private func didEncodeMessage(_ id: UUID, _ message: URLSessionWebSocketTask.Message) {
+    private func didEncodeMessage(_ id: MessageID, _ message: URLSessionWebSocketTask.Message) {
         withBothStates { mutableState, socketMutableState in
             // The message may have been lost while being encoded.
             guard socketMutableState.messages.setEncoded(id, message),
@@ -1429,13 +1680,13 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
     }
 
     /// Removes the message for `id` and completes it with `.lost`, only if it hasn't been handed to the socket yet.
-    private func cancelUnsentMessage(_ id: UUID) {
+    private func cancelUnsentMessage(_ id: MessageID) {
         removeUnsentMessage(id)?.complete(.lost)
     }
 
     /// Removes and returns the message for `id`, only if it hasn't been handed to the socket yet, then sends any encoded
     /// messages which were waiting behind it.
-    private func removeUnsentMessage(_ id: UUID) -> PendingMessage? {
+    private func removeUnsentMessage(_ id: MessageID) -> PendingMessage? {
         withBothStates { mutableState, socketMutableState in
             guard let pendingMessage = socketMutableState.messages.remove(id) else { return nil }
 
@@ -1479,12 +1730,28 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         on queue: DispatchQueue = .main,
         handler: @escaping @Sendable (_ event: Event<Serializer.Output, Serializer.Failure>) -> Void
     ) -> Self where Serializer: WebSocketMessageDecoder {
-        forIncomingEvent { [self] incomingEvent, didDeliver in
+        streamSerializer(serializer, on: queue, handlerID: UUID()) { event, receipt in
+            handler(event)
+            receipt?()
+        }
+    }
+
+    /// Adds a handler which receives `Event`s for messages decoded using `serializer`, along with a `DeliveryReceipt`
+    /// which `handler` must call, when non-`nil`, once the event has been consumed.
+    @discardableResult
+    func streamSerializer<Serializer>(
+        _ serializer: Serializer,
+        on queue: DispatchQueue,
+        handlerID: UUID,
+        handler: @escaping @Sendable (_ event: Event<Serializer.Output, Serializer.Failure>,
+                                      _ receipt: DeliveryReceipt?) -> Void
+    ) -> Self where Serializer: WebSocketMessageDecoder {
+        forIncomingEvent(handlerID: handlerID) { [self] incomingEvent, receipt in
             let event: Event<Serializer.Output, Serializer.Failure>
             switch incomingEvent {
             case let .connected(`protocol`):
                 event = .init(socket: self, kind: .connected(protocol: `protocol`))
-            case let .receivedMessage(message):
+            case let .receivedMessage(message, _):
                 do throws(Serializer.Failure) {
                     let serializedMessage = try serializer.decode(message)
                     event = .init(socket: self, kind: .receivedMessage(serializedMessage))
@@ -1499,10 +1766,7 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
 
             eventMonitor?.request(self, didReceiveEvent: event)
 
-            queue.async {
-                handler(event)
-                didDeliver?()
-            }
+            queue.async { handler(event, receipt) }
         }
     }
 
@@ -1562,11 +1826,26 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         on queue: DispatchQueue = .main,
         handler: @escaping @Sendable (_ event: Event<URLSessionWebSocketTask.Message, Never>) -> Void
     ) -> Self {
-        forIncomingEvent { [self] incomingEvent, didDeliver in
+        streamMessageEvents(on: queue, handlerID: UUID()) { event, receipt in
+            handler(event)
+            receipt?()
+        }
+    }
+
+    /// Adds a handler which receives `Event`s for received messages, along with a `DeliveryReceipt` which `handler`
+    /// must call, when non-`nil`, once the event has been consumed.
+    @discardableResult
+    func streamMessageEvents(
+        on queue: DispatchQueue,
+        handlerID: UUID,
+        handler: @escaping @Sendable (_ event: Event<URLSessionWebSocketTask.Message, Never>,
+                                      _ receipt: DeliveryReceipt?) -> Void
+    ) -> Self {
+        forIncomingEvent(handlerID: handlerID) { [self] incomingEvent, receipt in
             let event: Event<URLSessionWebSocketTask.Message, Never> = switch incomingEvent {
             case let .connected(`protocol`):
                 .init(socket: self, kind: .connected(protocol: `protocol`))
-            case let .receivedMessage(message):
+            case let .receivedMessage(message, _):
                 .init(socket: self, kind: .receivedMessage(message))
             case let .disconnected(closeCode, reason):
                 .init(socket: self, kind: .disconnected(closeCode: closeCode, reason: reason))
@@ -1576,10 +1855,7 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
 
             eventMonitor?.request(self, didReceiveEvent: event)
 
-            queue.async {
-                handler(event)
-                didDeliver?()
-            }
+            queue.async { handler(event, receipt) }
         }
     }
 
@@ -1603,10 +1879,12 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
 
     /// Registers `handler` to receive all `IncomingEvent`s on `serializationQueue`.
     ///
-    /// `handler` must call the provided `didDeliver` closure, when non-`nil`, once the event has been delivered to the
-    /// user's handler. It's only provided with the final `.completed` event, and delays `requestDidFinish` until called.
+    /// `handler` must call the provided `DeliveryReceipt`, when non-`nil`, once the event has been delivered to the
+    /// user's handler. It's provided with the final `.completed` event, delaying `requestDidFinish` until called, and
+    /// with `.receivedMessage` events when there's a `BufferLimit`, keeping the message buffered until called.
     func forIncomingEvent(
-        handler: @escaping @Sendable (_ event: IncomingEvent, _ didDeliver: (@Sendable () -> Void)?) -> Void
+        handlerID: UUID = UUID(),
+        handler: @escaping @Sendable (_ event: IncomingEvent, _ receipt: DeliveryReceipt?) -> Void
     ) -> Self {
         // Entered here and left only once the final `.completed` event has been delivered to this handler, so
         // `notifyRequestDidFinish()` can delay `requestDidFinish` until every registered handler has received it. Entered
@@ -1618,17 +1896,15 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
         let isFinished = mutableState.read { $0.state == .finished && $0.responseSerializerProcessingFinished }
         guard !isFinished else {
             let completion = Completion(request: request, response: response, metrics: metrics, error: error)
-            serializationQueue.async { handler(.completed(completion)) { self.streamCompletionGroup.leave() } }
+            serializationQueue.async { handler(.completed(completion), self.completionReceipt()) }
 
             return self
         }
 
         socketMutableState.write { socketMutableState in
-            socketMutableState.handlers.append { [self] incomingEvent in
-                serializationQueue.async {
-                    handler(incomingEvent, nil)
-                }
-            }
+            socketMutableState.handlers.append(Handler(id: handlerID, process: handler) { [self] weight in
+                didConsumeMessage(handlerID: handlerID, weight: weight)
+            })
         }
 
         appendResponseSerializer {
@@ -1639,12 +1915,16 @@ public final class WebSocketRequest: Request, @unchecked Sendable {
                 let error = error
                 sendGroup.notify(queue: serializationQueue) {
                     let completion = Completion(request: request, response: response, metrics: metrics, error: error)
-                    handler(.completed(completion)) { self.streamCompletionGroup.leave() }
+                    handler(.completed(completion), self.completionReceipt())
                 }
             }
         }
 
         return self
+    }
+
+    private func completionReceipt() -> DeliveryReceipt {
+        DeliveryReceipt(weight: 0) { _ in self.streamCompletionGroup.leave() }
     }
 }
 
@@ -1671,8 +1951,8 @@ extension WebSocketRequest {
     ) -> EventStreamOf<URLSessionWebSocketTask.Message, Never> {
         createStream(automaticallyCancelling: shouldAutomaticallyCancel,
                      bufferingPolicy: bufferingPolicy,
-                     transform: { $0 }) { [self] onEvent in
-            streamMessageEvents(on: .streamCompletionQueue(forRequestID: id), handler: onEvent)
+                     transform: { $0 }) { [self] handlerID, onEvent in
+            streamMessageEvents(on: .streamCompletionQueue(forRequestID: id), handlerID: handlerID, handler: onEvent)
         }
     }
 
@@ -1692,8 +1972,8 @@ extension WebSocketRequest {
     ) -> StreamOf<URLSessionWebSocketTask.Message> {
         createStream(automaticallyCancelling: shouldAutomaticallyCancel,
                      bufferingPolicy: bufferingPolicy,
-                     transform: { $0.message }) { [self] onEvent in
-            streamMessageEvents(on: .streamCompletionQueue(forRequestID: id), handler: onEvent)
+                     transform: { $0.message }) { [self] handlerID, onEvent in
+            streamMessageEvents(on: .streamCompletionQueue(forRequestID: id), handlerID: handlerID, handler: onEvent)
         }
     }
 
@@ -1718,11 +1998,11 @@ extension WebSocketRequest {
     ) -> EventStreamOf<Value, DecodingError> {
         createStream(automaticallyCancelling: shouldAutomaticallyCancel,
                      bufferingPolicy: bufferingPolicy,
-                     transform: \.self) { [self] onEvent in
-            streamDecodableEvents(Value.self,
-                                  using: decoder,
-                                  on: .streamCompletionQueue(forRequestID: id),
-                                  handler: onEvent)
+                     transform: \.self) { [self] handlerID, onEvent in
+            streamSerializer(DecodableWebSocketMessageDecoder<Value, _>(decoder: decoder),
+                             on: .streamCompletionQueue(forRequestID: id),
+                             handlerID: handlerID,
+                             handler: onEvent)
         }
     }
 
@@ -1746,11 +2026,11 @@ extension WebSocketRequest {
     ) -> StreamOf<Value> {
         createStream(automaticallyCancelling: shouldAutomaticallyCancel,
                      bufferingPolicy: bufferingPolicy,
-                     transform: { $0.message }) { [self] onEvent in
-            streamDecodableEvents(Value.self,
-                                  using: decoder,
-                                  on: .streamCompletionQueue(forRequestID: id),
-                                  handler: onEvent)
+                     transform: { $0.message }) { [self] handlerID, onEvent in
+            streamSerializer(DecodableWebSocketMessageDecoder<Value, _>(decoder: decoder),
+                             on: .streamCompletionQueue(forRequestID: id),
+                             handlerID: handlerID,
+                             handler: onEvent)
         }
     }
 
@@ -1758,9 +2038,16 @@ extension WebSocketRequest {
         automaticallyCancelling shouldAutomaticallyCancel: Bool,
         bufferingPolicy: StreamOf<Value>.BufferingPolicy,
         transform: @escaping @Sendable (_ event: WebSocketRequest.Event<Success, Failure>) -> Value?,
-        forResponse onResponse: @Sendable @escaping (@escaping @Sendable (_ event: WebSocketRequest.Event<Success, Failure>) -> Void) -> Void
+        forResponse onResponse: @Sendable @escaping (
+            _ handlerID: UUID,
+            _ handler: @escaping @Sendable (_ event: WebSocketRequest.Event<Success, Failure>,
+                                            _ receipt: DeliveryReceipt?) -> Void
+        ) -> Void
     ) -> StreamOf<Value> {
-        StreamOf(bufferingPolicy: bufferingPolicy) { [weak self] in
+        let handlerID = UUID()
+        // Abandoned streams stop receiving events, so their unconsumed messages can't pause receiving.
+        let removeHandler: @Sendable () -> Void = { [weak self] in self?.removeHandler(handlerID) }
+        return StreamOf(bufferingPolicy: bufferingPolicy) { [weak self] in
             guard let self,
                   shouldAutomaticallyCancel,
                   withBothStates({ mutableState, _ in
@@ -1770,14 +2057,27 @@ extension WebSocketRequest {
                   }) else { return }
 
             cancel()
+        } onConsumed: { [weak self] weight in
+            self?.didConsumeMessage(handlerID: handlerID, weight: weight)
         } builder: { continuation in
-            onResponse { event in
-                if let value = transform(event) {
-                    continuation.yield(value)
-                }
+            continuation.onTermination(removeHandler)
 
-                if case .completed = event.kind {
-                    continuation.finish()
+            onResponse(handlerID) { event, receipt in
+                let value = transform(event)
+                // Messages are consumed when the iterator returns them, reporting their weight through `onConsumed`.
+                // Other events, like `.completed`, are consumed once yielded, as are messages dropped by `transform`.
+                if let value, let receipt, event.kind.isMessage {
+                    continuation.yield(value, weight: receipt.weight)
+                } else {
+                    if let value {
+                        continuation.yield(value)
+                    }
+
+                    if case .completed = event.kind {
+                        continuation.finish()
+                    }
+
+                    receipt?()
                 }
             }
         }
@@ -2039,6 +2339,11 @@ extension JSONEncoder: DataEncoder {}
 
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
 extension WebSocketRequest.SocketMutableState {
+    mutating func nextMessageID() -> WebSocketRequest.MessageID {
+        lastMessageID += 1
+        return lastMessageID
+    }
+
     mutating func cancelAutomaticPing() {
         automaticPingTimerItem?.cancel()
         automaticPingTimerItem = nil
@@ -2072,7 +2377,7 @@ extension WebSocketRequest.SocketMutableState {
                                                   pings: [WebSocketRequest.PendingPing]) {
         cancelAutomaticPing()
         let pendingWork = removeUnsentWork()
-        self = .init(isClosed: isClosed, hasFinished: hasFinished)
+        self = .init(lastMessageID: lastMessageID, isClosed: isClosed, hasFinished: hasFinished)
         return pendingWork
     }
 }
@@ -2084,9 +2389,9 @@ extension WebSocketRequest {
     /// quadratic time.
     struct MessageQueue {
         /// Message IDs in send order, starting at `head`. IDs of messages removed by `remove(_:)` are skipped.
-        private var order: [UUID] = []
+        private var order: [MessageID] = []
         private var head = 0
-        private var messages: [UUID: PendingMessage] = [:]
+        private var messages: [MessageID: PendingMessage] = [:]
 
         var isEmpty: Bool {
             messages.isEmpty
@@ -2097,19 +2402,24 @@ extension WebSocketRequest {
             messages[message.id] = message
         }
 
-        func contains(_ id: UUID) -> Bool {
+        /// Capacity of the send order storage, which is released once a large backlog has been sent.
+        var orderCapacity: Int {
+            order.capacity
+        }
+
+        func contains(_ id: MessageID) -> Bool {
             messages[id] != nil
         }
 
         /// Sets the encoded message for `id`, returning `false` if the message has already been removed.
-        mutating func setEncoded(_ id: UUID, _ message: URLSessionWebSocketTask.Message) -> Bool {
+        mutating func setEncoded(_ id: MessageID, _ message: URLSessionWebSocketTask.Message) -> Bool {
             guard messages[id] != nil else { return false }
 
             messages[id]?.state = .encoded(message)
             return true
         }
 
-        mutating func remove(_ id: UUID) -> PendingMessage? {
+        mutating func remove(_ id: MessageID) -> PendingMessage? {
             messages.removeValue(forKey: id)
         }
 
@@ -2128,10 +2438,16 @@ extension WebSocketRequest {
                 head += 1
             }
 
-            // Compact once at least half of `order` has been consumed, so compaction is amortized constant time.
+            // Compact once at least half of `order` has been consumed, so compaction is amortized constant time. Neither
+            // `order` nor `messages` shrinks as messages are removed, so storage grown by a large backlog is released once
+            // it's sent, rather than kept for the life of the instance.
             if head == order.count {
-                order.removeAll(keepingCapacity: true)
-                head = 0
+                if order.capacity > .maximumRetainedMessageQueueCapacity {
+                    self = .init()
+                } else {
+                    order.removeAll(keepingCapacity: true)
+                    head = 0
+                }
             } else if head * 2 > order.count {
                 order.removeFirst(head)
                 head = 0
@@ -2192,6 +2508,10 @@ extension Duration {
 }
 
 extension Int {
+    /// Capacity above which an emptied `MessageQueue` releases its storage. Smaller queues keep theirs, so steady
+    /// traffic doesn't reallocate for every message.
+    fileprivate static let maximumRetainedMessageQueueCapacity = 1024
+
     /// Maximum length of a close reason, as a close frame's payload is limited to 125 bytes, including the 2 byte code.
     fileprivate static let maximumCloseReasonLength = 123
 }

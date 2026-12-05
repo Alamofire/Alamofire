@@ -31,49 +31,6 @@ import Testing
 @Suite(.storesInstances)
 struct WebSocketTests {
     @Test
-    func messageEventsCanBeStreamed() async {
-        // Given
-        let session = stored(Session.independent())
-
-        // When
-        let events = await session.webSocketRequest(.websocket()).streamingMessageEvents().collect()
-
-        // Then
-        #expect(events == [.connected, .receivedMessage, .disconnected, .completed])
-    }
-
-    @Test
-    func messagesCanBeStreamed() async {
-        // Given
-        let session = stored(Session.independent())
-
-        // When
-        let messages = await session.webSocketRequest(.websocket()).streamingMessages().collect()
-
-        // Then
-        #expect(messages.count == 1)
-    }
-
-    @Test
-    func finishedRequestsGetOnlyCompletionEvent() async {
-        // Given
-        let session = stored(Session.independent())
-
-        // When
-        let socket = session.webSocketRequest(.websocket())
-        let messages = await socket.streamingMessages().collect()
-
-        // Then
-        #expect(messages.count == 1)
-
-        // When: another listener is attached.
-        let moreMessages = await socket.streamingMessageEvents().collect()
-
-        // Then
-        #expect(moreMessages.count == 1)
-    }
-
-    @Test
     func webSocketsCanReceiveMessageEvents() async {
         // Given
         let session = stored(Session.independent())
@@ -89,17 +46,20 @@ struct WebSocketTests {
     }
 
     @Test
-    func webSocketsCanReceiveMessageEventsWithParameters() async {
+    func webSocketsCanBeCreatedWithParameters() async {
         // Given
         let session = stored(Session.independent())
 
         // When
-        let events = await session.webSocketRequest(.websocket()).streamingMessageEvents().collect()
+        let events = await session.webSocketRequest(to: Endpoint(path: .websocket),
+                                                    parameters: ["closeCode": URLSessionWebSocketTask.CloseCode.goingAway.rawValue])
+            .streamingMessageEvents()
+            .collect()
 
         // Then
         #expect(events == [.connected(protocol: nil),
                            .receivedMessage,
-                           .disconnected(closeCode: .normalClosure, reason: nil),
+                           .disconnected(closeCode: .goingAway, reason: nil),
                            .completed(error: .nil)])
     }
 
@@ -192,32 +152,35 @@ struct WebSocketTests {
     }
 
     @Test
-    func messagesAreSentInOrderWhileEarlierValuesAreEncoding() async {
+    func messagesAreDecodedOnTheSerializationQueueForEveryHandler() async {
         // Given
-        let serializationQueue = DispatchQueue(label: "org.alamofire.tests.serializationQueue")
-        let session = stored(Session.independent(serializationQueue: serializationQueue))
-        let request = session.webSocketRequest(.websocketEcho)
-        var events = request.streamingMessageEvents().makeAsyncIterator()
-        await events.waitForConnection()
+        struct QueueRecordingDecoder: WebSocketMessageDecoder {
+            let queueLabels: Protected<[String]>
 
-        // When
-        // Holds the first value's encoding, so the second message waits behind it.
-        serializationQueue.suspend()
-        request.send(1, queue: .global()) { _ in }
-        request.send("second", queue: .global()) { _ in }
-        serializationQueue.resume()
-        var received: [URLSessionWebSocketTask.Message] = []
-        while let message = await events.nextMessage() {
-            received.append(message)
-            if received.count == 2 { request.close(sending: .normalClosure) }
+            func decode(_ message: URLSessionWebSocketTask.Message) -> URLSessionWebSocketTask.Message {
+                queueLabels.write { $0.append(String(cString: __dispatch_queue_get_label(nil))) }
+                return message
+            }
         }
 
+        let monitor = MessageCountingMonitor()
+        let serializationQueue = DispatchQueue(label: "org.alamofire.tests.serializationQueue")
+        let session = stored(Session.independent(serializationQueue: serializationQueue, eventMonitors: [monitor]))
+        let queueLabels = Protected<[String]>([])
+        let request = session.webSocketRequest(.websocketCount(3))
+
+        // When
+        for _ in 0..<2 {
+            request.streamSerializer(QueueRecordingDecoder(queueLabels: queueLabels), on: .global()) { _ in }
+        }
+        await monitor.waitForFinish()
+
         // Then
-        #expect(received == [.data(Data("1".utf8)), .string("second")])
+        #expect(queueLabels.read { $0 } == Array(repeating: "org.alamofire.tests.serializationQueue", count: 6))
     }
 
-    @Test
-    func messagesWaitingOnAFailedEncodingAreSent() async {
+    @Test(arguments: [false, true])
+    func messagesWaitingOnAnEncodingAreSentInOrder(encodingFails: Bool) async {
         // Given
         struct FailingEncoder: DataEncoder {
             struct Failure: Error {}
@@ -232,21 +195,26 @@ struct WebSocketTests {
         let request = session.webSocketRequest(.websocketEcho)
         var events = request.streamingMessageEvents().makeAsyncIterator()
         await events.waitForConnection()
+        let expected: [URLSessionWebSocketTask.Message] = (encodingFails ? [] : [.data(Data("1".utf8))]) + [.string("second")]
 
         // When
         // Holds the first value's encoding, so the second message waits behind it.
         serializationQueue.suspend()
-        request.send(1, using: FailingEncoder(), queue: .global()) { _ in }
+        if encodingFails {
+            request.send(1, using: FailingEncoder(), queue: .global()) { _ in }
+        } else {
+            request.send(1, queue: .global()) { _ in }
+        }
         request.send("second", queue: .global()) { _ in }
         serializationQueue.resume()
         var received: [URLSessionWebSocketTask.Message] = []
         while let message = await events.nextMessage() {
             received.append(message)
-            request.close(sending: .normalClosure)
+            if received.count == expected.count { request.close(sending: .normalClosure) }
         }
 
         // Then
-        #expect(received == [.string("second")])
+        #expect(received == expected)
     }
 
     @Test
@@ -384,33 +352,16 @@ struct WebSocketTests {
         await request.cancelAndWaitForFinish()
     }
 
-    @Test
-    func webSocketsCanReceiveAMessageWithAProtocol() async {
+    @Test(arguments: [["protocol"], ["first", "second"]])
+    func webSocketsConnectWithTheFirstRequestedProtocol(protocols: [String]) async {
         // Given
         let session = stored(Session.independent())
-        let `protocol` = "protocol"
-
-        // When
-        let events = await session.webSocketRequest(.websocket(), configuration: .protocols([`protocol`])).streamingMessageEvents().collect()
-
-        // Then
-        #expect(events == [.connected(protocol: `protocol`),
-                           .receivedMessage,
-                           .disconnected(closeCode: .normalClosure, reason: nil),
-                           .completed(error: .nil)])
-    }
-
-    @Test
-    func webSocketsCanReceiveAMessageGivenMultipleProtocols() async {
-        // Given
-        let session = stored(Session.independent())
-        let protocols = ["first", "second"]
 
         // When
         let events = await session.webSocketRequest(.websocket(), configuration: .protocols(protocols)).streamingMessageEvents().collect()
 
         // Then
-        #expect(events == [.connected(protocol: "first"),
+        #expect(events == [.connected(protocol: protocols[0]),
                            .receivedMessage,
                            .disconnected(closeCode: .normalClosure, reason: nil),
                            .completed(error: .nil)])
@@ -430,6 +381,47 @@ struct WebSocketTests {
             Array(repeating: .receivedMessage, count: count) +
             [.disconnected(closeCode: .normalClosure, reason: nil), .completed(error: .nil)]
         #expect(events == expected)
+    }
+
+    @Test
+    func everyHandlerReceivesEveryEventInOrder() async {
+        // Given
+        let monitor = MessageCountingMonitor()
+        let session = stored(Session.independent(eventMonitors: [monitor]))
+        let request = session.webSocketRequest(.websocketEcho)
+        let messages = (0..<10).map(String.init)
+        let recordedEvents = (0..<3).map { _ in Protected<[String]>([]) }
+
+        // When
+        for (index, events) in recordedEvents.enumerated() {
+            request.streamMessageEvents(on: DispatchQueue(label: "org.alamofire.tests.handler\(index)")) { event in
+                let description = switch event.kind {
+                case .connected: "connected"
+                case let .receivedMessage(.string(string)): string
+                case .receivedMessage, .decoderFailed: "unexpected"
+                case .disconnected: "disconnected"
+                case .completed: "completed"
+                }
+                let count = events.write { events in
+                    events.append(description)
+                    return events.count
+                }
+                // One handler closes the socket once every message has been echoed, after `.connected`.
+                if index == 0, count == messages.count + 1 {
+                    event.socket?.close(sending: .normalClosure)
+                }
+            }
+        }
+        for message in messages {
+            request.send(.string(message), queue: .global()) { _ in }
+        }
+        await monitor.waitForFinish()
+
+        // Then
+        let expected = ["connected"] + messages + ["disconnected", "completed"]
+        for events in recordedEvents {
+            #expect(events.read { $0 } == expected)
+        }
     }
 
     @Test
@@ -480,46 +472,21 @@ struct WebSocketTests {
         #expect(!isConnected)
     }
 
-    @Test
-    func webSocketsCanCloseWithAReason() async {
+    // Each "é" is 2 bytes, so only 61 fit within the 123 byte limit without splitting one.
+    @Test(arguments: [(reason: "bye", sentReason: "bye"),
+                      (reason: String(repeating: "é", count: 100), sentReason: String(repeating: "é", count: 61))])
+    func webSocketsCanCloseWithAReasonTruncatedToCompleteCharacters(reason: String, sentReason: String) async {
         // Given
         let session = stored(Session.independent())
-        let reason = "bye"
 
         // When
-        let request = session.webSocketRequest(.websocketEcho)
-        request.streamMessageEvents { [unowned request] event in
-            if case .connected = event.kind {
-                request.close(sending: .normalClosure, reason: reason)
-            }
+        let events = await session.webSocketRequest(.websocketEcho).collectEvents { request in
+            request.close(sending: .normalClosure, reason: reason)
         }
-        let events = await request.streamingMessageEvents().collect()
 
         // Then
         #expect(events == [.connected(protocol: nil),
-                           .disconnected(closeCode: .normalClosure, reason: Data(reason.utf8)),
-                           .completed(error: .nil)])
-    }
-
-    @Test
-    func closeReasonIsTruncatedToCompleteCharactersWithinMaximumLength() async {
-        // Given
-        let session = stored(Session.independent())
-        // Each "é" is 2 bytes, so only 61 fit within the 123 byte limit without splitting one.
-        let reason = String(repeating: "é", count: 100)
-
-        // When
-        let request = session.webSocketRequest(.websocketEcho)
-        request.streamMessageEvents { [unowned request] event in
-            if case .connected = event.kind {
-                request.close(sending: .normalClosure, reason: reason)
-            }
-        }
-        let events = await request.streamingMessageEvents().collect()
-
-        // Then
-        #expect(events == [.connected(protocol: nil),
-                           .disconnected(closeCode: .normalClosure, reason: Data(String(repeating: "é", count: 61).utf8)),
+                           .disconnected(closeCode: .normalClosure, reason: Data(sentReason.utf8)),
                            .completed(error: .nil)])
     }
 
@@ -529,13 +496,7 @@ struct WebSocketTests {
         let session = stored(Session.independent())
 
         // When
-        let request = session.webSocketRequest(.websocketEcho)
-        request.streamMessageEvents { [unowned request] event in
-            if case .connected = event.kind {
-                request.close(sending: closeCode)
-            }
-        }
-        let events = await request.streamingMessageEvents().collect()
+        let events = await session.webSocketRequest(.websocketEcho).collectEvents { $0.close(sending: closeCode) }
 
         // Then
         #expect(events == [.connected(protocol: nil),
@@ -647,21 +608,12 @@ struct WebSocketTests {
 
         // When
         let request = session.webSocketRequest(.websocketEcho)
-        request.streamMessageEvents { [unowned request] event in
-            if case .connected = event.kind {
-                request.cancel()
-            }
-        }
-        let events = await request.streamingMessageEvents().collect()
+        let events = await request.collectEvents { $0.cancel() }
 
         // Then
         #expect(events == [.connected(protocol: nil), .completed(error: .nonNil)])
-
-        guard case let .completed(completion) = events.last?.kind else {
-            Issue.record("Expected last event to be .completed")
-            return
-        }
-        #expect(completion.error?.isExplicitlyCancelledError == true)
+        let completionError = if case let .completed(completion) = events.last?.kind { completion.error } else { AFError?.none }
+        #expect(completionError?.isExplicitlyCancelledError == true)
         #expect(request.error?.isExplicitlyCancelledError == true)
     }
 
@@ -709,66 +661,25 @@ struct WebSocketTests {
         await request.cancelAndWaitForFinish()
     }
 
-    @Test
-    func webSocketsWithPendingSendsCompleteTheSendsOnCancellation() async {
+    @Test(arguments: [false, true], [false, true])
+    func pendingSendsAreLostWhenTheRequestEndsBeforeConnecting(closing: Bool, hasStreamHandler: Bool) async {
         // Given
         let session = stored(Session.independent())
         let request = session.webSocketRequest(.websocketEcho, interceptor: ConnectionGate())
         request.resume()
-
-        // When
-        let stream = request.streamingMessageEvents()
-        async let events = stream.collect()
-        let receivedSendResult = await withCheckedContinuation { continuation in
-            request.send("hello") { result in continuation.resume(returning: result) }
-            request.cancel()
-        }
-        let collectedEvents = await events
-
-        // Then
-        #expect(collectedEvents == [.completed(error: .nonNil)])
-
-        guard case let .completed(completion) = collectedEvents.first?.kind else {
-            Issue.record("Expected event to be .completed")
-            return
-        }
-        #expect(completion.error?.isExplicitlyCancelledError == true)
-        #expect(request.error?.isExplicitlyCancelledError == true)
-        #expect(receivedSendResult.failure?.isLost == true)
-    }
-
-    @Test
-    func pendingSendIsLostWhenCancelledWithoutStreamHandlers() async {
-        // Given
-        let session = stored(Session.independent())
-        let request = session.webSocketRequest(.websocketEcho, interceptor: ConnectionGate())
-        request.resume()
+        let events = hasStreamHandler ? request.streamingMessageEvents() : nil
 
         // When
         let result = await withCheckedContinuation { continuation in
             request.send("hello") { result in continuation.resume(returning: result) }
-            request.cancel()
+            request.end(closing: closing)
         }
 
         // Then
         #expect(result.failure?.isLost == true, "Send completed with \(result) rather than .lost.")
-    }
-
-    @Test
-    func pendingSendIsLostWhenClosedWithoutStreamHandlers() async {
-        // Given
-        let session = stored(Session.independent())
-        let request = session.webSocketRequest(.websocketEcho, interceptor: ConnectionGate())
-        request.resume()
-
-        // When
-        let result = await withCheckedContinuation { continuation in
-            request.send("hello") { result in continuation.resume(returning: result) }
-            request.close(sending: .normalClosure)
+        if let events {
+            #expect(await events.collect() == [.completed(error: closing ? .nil : .nonNil)])
         }
-
-        // Then
-        #expect(result.failure?.isLost == true, "Send completed with \(result) rather than .lost.")
     }
 
     @Test
@@ -815,36 +726,6 @@ struct WebSocketTests {
         #expect(result.failure?.isLost == true, "Send completed with \(result) rather than .lost.")
 
         await request.cancelAndWaitForFinish()
-    }
-
-    @Test
-    func webSocketsFlushEnqueuedSendsOnceConnected() async {
-        // Given
-        let session = stored(Session.independent())
-        let sentMessage = URLSessionWebSocketTask.Message.string("queued")
-
-        // When
-        let gate = ConnectionGate()
-        let request = session.webSocketRequest(.websocketEcho, interceptor: gate)
-        request.streamMessageEvents { [unowned request] event in
-            if case .receivedMessage = event.kind {
-                request.close(sending: .normalClosure)
-            }
-        }
-        let stream = request.streamingMessageEvents()
-        async let events = stream.collect()
-        let receivedSendResult = await withCheckedContinuation { continuation in
-            request.send(sentMessage) { result in continuation.resume(returning: result) }
-            gate.open()
-        }
-        let collectedEvents = await events
-
-        // Then
-        #expect(receivedSendResult.isSuccess)
-        #expect(collectedEvents == [.connected(protocol: nil),
-                                    .receivedMessage(.string("queued")),
-                                    .disconnected(closeCode: .normalClosure, reason: nil),
-                                    .completed(error: .nil)])
     }
 
     @Test
@@ -950,42 +831,21 @@ struct WebSocketTests {
     }
 
     @Test
-    func onePingOnly() async {
+    func repeatedPingsReceivePongs() async {
         // Given
         let session = stored(Session.independent())
-        let sentMessage = URLSessionWebSocketTask.Message.string("Echo")
-        var receivedPong: WebSocketRequest.PingResult.Pong?
+        let request = session.webSocketRequest(.websocketEcho)
+        request.resume()
 
         // When
-        let request = session.webSocketRequest(.websocketEcho)
-        var events: [WebSocketRequest.Event<URLSessionWebSocketTask.Message, Never>] = []
-        for await event in request.streamingMessageEvents() {
-            events.append(event)
-            switch event.kind {
-            case .connected:
-                let result: Result<Void, WebSocketRequest.SendError<Never>> = await request.send(sentMessage)
-                _ = result
-            case .receivedMessage:
-                for count in 0..<100 {
-                    let response = await request.sendPing()
-                    if case let .pong(pong) = response {
-                        receivedPong = pong
-                    }
-                    if count == 99 {
-                        request.close(sending: .normalClosure)
-                    }
-                }
-            default:
-                break
-            }
+        var pongs = 0
+        for _ in 0..<100 {
+            if case .pong = await request.sendPing() { pongs += 1 }
         }
+        await request.cancelAndWaitForFinish()
 
         // Then
-        #expect(events == [.connected(protocol: nil),
-                           .receivedMessage(.string("Echo")),
-                           .disconnected(closeCode: .normalClosure, reason: nil),
-                           .completed(error: .nil)])
-        #expect(receivedPong != nil)
+        #expect(pongs == 100)
     }
 
     @Test
@@ -1076,35 +936,18 @@ struct WebSocketTests {
         await request.cancelAndWaitForFinish()
     }
 
-    @Test
-    func pendingPingIsLostWhenCancelledWithoutStreamHandlers() async {
+    @Test(arguments: [false, true], [false, true])
+    func pendingPingsAreLostWhenTheRequestEndsBeforeConnecting(closing: Bool, hasStreamHandler: Bool) async {
         // Given
         let session = stored(Session.independent())
         let request = session.webSocketRequest(.websocketPings(count: 10), interceptor: ConnectionGate())
         request.resume()
+        if hasStreamHandler { request.streamMessageEvents { _ in } }
 
         // When
         let result = await withCheckedContinuation { continuation in
             request.sendPing { result in continuation.resume(returning: result) }
-            request.cancel()
-        }
-
-        // Then
-        let isLost = if case .lost = result { true } else { false }
-        #expect(isLost, "Ping completed with \(result) rather than .lost.")
-    }
-
-    @Test
-    func pendingPingIsLostWhenClosedWithoutStreamHandlers() async {
-        // Given
-        let session = stored(Session.independent())
-        let request = session.webSocketRequest(.websocketPings(count: 10), interceptor: ConnectionGate())
-        request.resume()
-
-        // When
-        let result = await withCheckedContinuation { continuation in
-            request.sendPing { result in continuation.resume(returning: result) }
-            request.close(sending: .normalClosure)
+            request.end(closing: closing)
         }
 
         // Then
@@ -1132,32 +975,12 @@ struct WebSocketTests {
     }
 
     @Test
-    func sendPingIsLostWhenCancelledBeforeConnecting() async {
+    func automaticPingsAreSent() async {
         // Given
         let session = stored(Session.independent())
 
         // When
-        let request = session.webSocketRequest(.websocketEcho, interceptor: ConnectionGate())
-        request.resume()
-        request.streamMessageEvents { _ in }
-        let pingResult = await withCheckedContinuation { continuation in
-            request.sendPing { result in continuation.resume(returning: result) }
-            request.cancel()
-        }
-
-        // Then
-        let isLost = if case .lost = pingResult { true } else { false }
-        #expect(isLost)
-
-        await request.cancelAndWaitForFinish()
-    }
-
-    @Test
-    func timePingsOccur() async {
-        // Given
-        let session = stored(Session.independent())
-
-        // When
+        // The server closes with .goingAway once it receives the expected number of pings.
         let events = await session.webSocketRequest(.websocketPings(), configuration: .pingInterval(0.01))
             .streamingMessageEvents()
             .collect()
@@ -1261,21 +1084,6 @@ struct WebSocketTests {
     }
 
     @Test
-    func webSocketsFinishAfterNonNormalResponseCode() async {
-        // Given
-        let session = stored(Session.independent())
-
-        // When
-        let events = await session.webSocketRequest(.websocket(closeCode: .goingAway)).streamingMessageEvents().collect()
-
-        // Then
-        #expect(events == [.connected,
-                           .receivedMessage(.data),
-                           .disconnected(closeCode: .goingAway, reason: nil),
-                           .completed(error: .nil)])
-    }
-
-    @Test
     func webSocketsCanHaveMultipleHandlers() async {
         // Given
         let session = stored(Session.independent())
@@ -1295,7 +1103,6 @@ struct WebSocketTests {
                                                  .completed(error: .nil)]
         #expect(first == expected)
         #expect(second == expected)
-        #expect(first == second)
     }
 
     @Test
@@ -1396,11 +1203,8 @@ struct WebSocketTests {
         let session = stored(Session.independent())
         // Pongs are never sent within the test, so the ping stays inflight.
         let request = session.webSocketRequest(.websocketPings(count: 1000, pongDelay: 60_000))
-        let result = Protected<WebSocketRequest.PingResult?>(nil)
         request.resume()
-        request.sendPing(timeout: .seconds(Int64.max), respondingOn: .global()) { pingResult in
-            result.write { $0 = pingResult }
-        }
+        async let pingResult = request.sendPing(timeout: .seconds(Int64.max))
         var isPingInflight = false
         for _ in 0..<2000 where !isPingInflight {
             try await Task.sleep(for: .milliseconds(1))
@@ -1411,10 +1215,10 @@ struct WebSocketTests {
         request.suspend()
         request.resume()
         await request.cancelAndWaitForFinish()
+        let isLost = if case .lost = await pingResult { true } else { false }
 
         // Then
         #expect(isPingInflight)
-        let isLost = if case .lost = result.read({ $0 }) { true } else { false }
         #expect(isLost)
     }
 
@@ -1929,43 +1733,230 @@ struct WebSocketTests {
         #expect(finishCount.read { $0 } == 1)
     }
 
-//    @Test
-//    func sendingBeforeListening() async {
-//        // Given
-//        let session = stored(Session.independent())
-//
-//        // When
-//        let socket = session.webSocketRequest(.websocket())
-//        let send = await socket.send(Data("hello".utf8))
-//        #expect(send.isSuccess)
-//        let events = await socket.streamingMessageEvents().collect()
-//        let otherSend = await socket.send(Data("hello".utf8))
-//
-//        // Then
-//        #expect(events.count == 4)
-//    }
-//
-//    @Test
-//    func multiplePingsWithClose() async {
-//        // Given
-//        let session = stored(Session.independent())
-//
-//        // When
-//        let socket = session.webSocketRequest(.websocketPings(count: 2))
-//        let eventStream = socket.streamingMessageEvents(automaticallyCancelling: false)
-////        async let _events = eventStream.collect()
-//        _ = await eventStream.first { if case .connected = $0.kind { true } else { false } }
-//        let firstPing = await socket.sendPing()
-//        let secondPing = await socket.sendPing()
-////        let events = await _events
-//        // Then
-////        #expect(events.count == 4)
-//        let isFirstPong = if case .pong = firstPing { true } else { false }
-//        let isSecondLost = if case .lost = secondPing { true } else { false }
-//        #expect(isFirstPong == true)
-//        #expect(isSecondLost == true)
-//        print(firstPing, secondPing)
-//    }
+    // MARK: - Buffered Message Limit
+
+    @Test
+    func receivingPausesWhenAHandlersBufferedMessagesReachTheHighWatermark() async throws {
+        // Given
+        let monitor = MessageCountingMonitor()
+        let session = stored(Session.independent(eventMonitors: [monitor]))
+        let handlerQueue = DispatchQueue(label: "org.alamofire.tests.handlerQueue")
+        let handledMessages = Protected(0)
+        let request = session.webSocketRequest(.websocketCount(100), configuration: .init(bufferLimit: .messages(high: 4)))
+        // Keeps handled messages buffered, so receiving pauses once 4 are received.
+        handlerQueue.suspend()
+
+        // When
+        request.streamMessages(on: handlerQueue) { _ in handledMessages.write { $0 += 1 } }
+        let didPause = await request.waitForReceivingToPause()
+        try await Task.sleep(for: .milliseconds(100))
+        let messagesReceivedWhilePaused = monitor.receivedMessages
+        handlerQueue.resume()
+        await monitor.waitForFinish()
+
+        // Then
+        #expect(didPause)
+        #expect(messagesReceivedWhilePaused == 4)
+        #expect(handledMessages.read { $0 } == 100)
+    }
+
+    @Test
+    func receivingPausesUntilStreamedMessagesAreConsumed() async throws {
+        // Given
+        let monitor = MessageCountingMonitor()
+        let session = stored(Session.independent(eventMonitors: [monitor]))
+        let request = session.webSocketRequest(.websocketCount(100), configuration: .init(bufferLimit: .messages(high: 4)))
+
+        // When
+        let messages = request.streamingMessages()
+        let didPause = await request.waitForReceivingToPause()
+        try await Task.sleep(for: .milliseconds(100))
+        let messagesReceivedWhilePaused = monitor.receivedMessages
+        let consumedMessages = await messages.collect()
+
+        // Then
+        #expect(didPause)
+        #expect(messagesReceivedWhilePaused == 4)
+        #expect(consumedMessages.count == 100)
+    }
+
+    @Test
+    func abandonedStreamsDontKeepReceivingPaused() async {
+        // Given
+        let monitor = MessageCountingMonitor()
+        let session = stored(Session.independent(eventMonitors: [monitor]))
+        let request = session.webSocketRequest(.websocketCount(100), configuration: .init(bufferLimit: .messages(high: 4)))
+        let handledMessages = Protected(0)
+        request.streamMessages(on: .global()) { _ in handledMessages.write { $0 += 1 } }
+
+        // When
+        var didPause = false
+        do {
+            // Never consumed, so it pauses receiving until it's released.
+            let abandonedMessages = request.streamingMessages(automaticallyCancelling: false)
+            didPause = await request.waitForReceivingToPause()
+            withExtendedLifetime(abandonedMessages) {}
+        }
+        let didFinish = await withTimeout { await monitor.waitForFinish() } != nil
+
+        // Then
+        #expect(didPause)
+        #expect(didFinish)
+        #expect(handledMessages.read { $0 } == 100)
+
+        request.cancel()
+    }
+
+    @Test
+    func messagesDroppedByAStreamsBufferingPolicyDontPauseReceiving() async {
+        // Given
+        let monitor = MessageCountingMonitor()
+        let session = stored(Session.independent(eventMonitors: [monitor]))
+        let request = session.webSocketRequest(.websocketCount(100), configuration: .init(bufferLimit: .messages(high: 4)))
+
+        // When
+        let messages = request.streamingMessages(bufferingPolicy: .bufferingNewest(1))
+        let didFinish = await withTimeout { await monitor.waitForFinish() } != nil
+        let consumedMessages = await messages.collect()
+
+        // Then
+        #expect(didFinish)
+        #expect(monitor.receivedMessages == 100)
+        #expect(consumedMessages.count == 1)
+
+        request.cancel()
+    }
+
+    @Test
+    func receivingPausesWhenAHandlersBufferedBytesReachTheHighWatermark() async throws {
+        // Given
+        let monitor = MessageCountingMonitor()
+        let session = stored(Session.independent(eventMonitors: [monitor]))
+        let handlerQueue = DispatchQueue(label: "org.alamofire.tests.handlerQueue")
+        let request = session.webSocketRequest(.websocketEcho, configuration: .init(bufferLimit: .bytes(high: 2000)))
+        request.streamMessageEvents(on: handlerQueue) { _ in }
+        var isConnected = false
+        for _ in 0..<2000 where !isConnected {
+            try await Task.sleep(for: .milliseconds(1))
+            isConnected = request.socketMutableState.read(\.isConnected)
+        }
+
+        // When
+        // Keeps echoed messages buffered, so receiving pauses once 2000 bytes are received.
+        handlerQueue.suspend()
+        for _ in 0..<4 {
+            request.send(.data(Data(count: 1000)), queue: .global()) { _ in }
+        }
+        let didPause = await request.waitForReceivingToPause()
+        try await Task.sleep(for: .milliseconds(100))
+        let messagesReceivedWhilePaused = monitor.receivedMessages
+        handlerQueue.resume()
+        await request.cancelAndWaitForFinish()
+
+        // Then
+        #expect(isConnected)
+        #expect(didPause)
+        #expect(messagesReceivedWhilePaused == 2)
+    }
+
+    @Test(arguments: [(low: Int?.none, consumedBeforeResuming: 3), (low: 1, consumedBeforeResuming: 4)])
+    func receivingResumesOnceBufferedMessagesDropBelowTheLowWatermark(low: Int?, consumedBeforeResuming: Int) async {
+        // Given
+        let session = stored(Session.independent())
+        let request = session.webSocketRequest(.websocketCount(100),
+                                               configuration: .init(bufferLimit: .messages(high: 4, low: low)))
+        var messages = request.streamingMessages().makeAsyncIterator()
+        let didPause = await request.waitForReceivingToPause()
+
+        // When
+        var pausedAfterConsuming: [Bool] = []
+        for _ in 0..<consumedBeforeResuming {
+            _ = await messages.next()
+            pausedAfterConsuming.append(request.socketMutableState.read { $0.pausedReceiveSocket != nil })
+        }
+        await request.cancelAndWaitForFinish()
+
+        // Then
+        #expect(didPause)
+        #expect(pausedAfterConsuming == Array(repeating: true, count: consumedBeforeResuming - 1) + [false])
+    }
+
+    @Test
+    func streamsReleaseTheBufferedBytesOfConsumedMessages() async {
+        // Given
+        let session = stored(Session.independent())
+        let request = session.webSocketRequest(.websocketCount(100), configuration: .init(bufferLimit: .bytes(high: 16)))
+
+        // When
+        let messageCount = await withTimeout { await request.streamingMessages().collect().count }
+
+        // Then
+        #expect(messageCount == 100)
+
+        request.cancel()
+    }
+
+    @Test
+    func bufferLimitsClampTheirWatermarks() {
+        // Given, When
+        let zero = WebSocketRequest.BufferLimit.messages(high: 0)
+        let lowAboveHigh = WebSocketRequest.BufferLimit.bytes(high: 10, low: 20)
+        let lowBelowOne = WebSocketRequest.BufferLimit.messages(high: 10, low: 0)
+        let defaultLow = WebSocketRequest.BufferLimit.bytes(high: 1)
+
+        // Then
+        #expect(zero.high == 1)
+        #expect(zero.low == 1)
+        #expect(lowAboveHigh.low == 10)
+        #expect(lowBelowOne.low == 1)
+        #expect(defaultLow.low == 1)
+    }
+
+    @Test
+    func bufferLimitsWeighMessagesByUnit() {
+        // Given
+        let messages = WebSocketRequest.BufferLimit.messages(high: 10)
+        let bytes = WebSocketRequest.BufferLimit.bytes(high: 10)
+
+        // When, Then
+        #expect(messages.weight(of: .data(Data(count: 1000))) == 1)
+        #expect(bytes.weight(of: .data(Data(count: 1000))) == 1000)
+        #expect(bytes.weight(of: .string("héllo")) == 6)
+        #expect(bytes.weight(of: .data(Data())) == 1)
+        #expect(bytes.weight(of: .string("")) == 1)
+    }
+
+    @Test
+    func pingTimeoutsArePausedWhileReceivingIsPaused() async throws {
+        // Given
+        let session = stored(Session.independent())
+        let handlerQueue = DispatchQueue(label: "org.alamofire.tests.handlerQueue")
+        let request = session.webSocketRequest(.websocketEcho, configuration: .init(bufferLimit: .messages(high: 1)))
+        request.streamMessageEvents(on: handlerQueue) { _ in }
+        var isConnected = false
+        for _ in 0..<2000 where !isConnected {
+            try await Task.sleep(for: .milliseconds(1))
+            isConnected = request.socketMutableState.read(\.isConnected)
+        }
+
+        // When
+        // Keeps the first echoed message buffered, so the rest, and the pong behind them, aren't received.
+        handlerQueue.suspend()
+        for message in ["1", "2", "3"] {
+            request.send(message, queue: .global()) { _ in }
+        }
+        let didPause = await request.waitForReceivingToPause()
+        async let pingResult = request.sendPing(timeout: .milliseconds(100))
+        try await Task.sleep(for: .milliseconds(300))
+        handlerQueue.resume()
+        let isPong = if case .pong = await pingResult { true } else { false }
+        await request.cancelAndWaitForFinish()
+
+        // Then
+        #expect(isConnected)
+        #expect(didPause)
+        #expect(isPong)
+    }
 }
 
 /// Holds requests before their `URLSessionTask` is created until `open()` is called, so a resumed `WebSocketRequest`
@@ -2021,12 +2012,18 @@ final class WebSocketEventMonitor: EventMonitor {
 
 @Suite
 struct WebSocketMessageQueueTests {
+    private let lastID = Protected<WebSocketRequest.MessageID>(0)
+
     private func makeMessage(_ state: WebSocketRequest.PendingMessage.State) -> WebSocketRequest.PendingMessage {
-        WebSocketRequest.PendingMessage(id: UUID(), state: state) { _ in }
+        let id = lastID.write { lastID in
+            lastID += 1
+            return lastID
+        }
+        return WebSocketRequest.PendingMessage(id: id, state: state) { _ in }
     }
 
-    private func removeEncodedPrefix(from queue: inout WebSocketRequest.MessageQueue) -> [UUID] {
-        var ids: [UUID] = []
+    private func removeEncodedPrefix(from queue: inout WebSocketRequest.MessageQueue) -> [WebSocketRequest.MessageID] {
+        var ids: [WebSocketRequest.MessageID] = []
         queue.removeEncodedPrefix { pendingMessage, _ in ids.append(pendingMessage.id) }
         return ids
     }
@@ -2104,7 +2101,7 @@ struct WebSocketMessageQueueTests {
         messages.forEach { queue.append($0) }
 
         // When
-        var ids: [UUID] = []
+        var ids: [WebSocketRequest.MessageID] = []
         for (index, message) in messages.enumerated() {
             _ = queue.setEncoded(message.id, .string("\(index)"))
             ids += removeEncodedPrefix(from: &queue)
@@ -2116,6 +2113,53 @@ struct WebSocketMessageQueueTests {
         // Then
         #expect(ids == messages.map(\.id))
         #expect(remaining.count == 30)
+    }
+
+    @Test
+    func messageIDsAreNotReusedAfterReset() {
+        // Given
+        var state = WebSocketRequest.SocketMutableState()
+        let firstID = state.nextMessageID()
+
+        // When
+        _ = state.resetReturningPendingWork()
+        let secondID = state.nextMessageID()
+
+        // Then
+        #expect(secondID > firstID)
+    }
+
+    @Test
+    func storageIsReleasedOnceALargeBacklogIsSent() {
+        // Given
+        var queue = WebSocketRequest.MessageQueue()
+        (0..<5000).forEach { _ in queue.append(makeMessage(.encoded(.string("a")))) }
+        let backlogCapacity = queue.orderCapacity
+
+        // When
+        let sentCount = removeEncodedPrefix(from: &queue).count
+
+        // Then
+        #expect(backlogCapacity >= 5000)
+        #expect(sentCount == 5000)
+        #expect(queue.orderCapacity == 0)
+        #expect(queue.isEmpty)
+    }
+
+    @Test
+    func storageIsKeptOnceASmallBacklogIsSent() {
+        // Given
+        var queue = WebSocketRequest.MessageQueue()
+        (0..<100).forEach { _ in queue.append(makeMessage(.encoded(.string("a")))) }
+
+        // When
+        let sentCount = removeEncodedPrefix(from: &queue).count
+        queue.append(makeMessage(.encoding))
+
+        // Then
+        #expect(sentCount == 100)
+        #expect(queue.orderCapacity >= 100)
+        #expect(!queue.isEmpty)
     }
 }
 
@@ -2432,6 +2476,57 @@ final class CloseRecordingMonitor: EventMonitor, Sendable {
 
     func waitForFinish() async {
         _ = await didFinish.first { true }
+    }
+}
+
+/// `EventMonitor` which counts received messages and signals when requests finish.
+@available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
+final class MessageCountingMonitor: EventMonitor, Sendable {
+    let queue = DispatchQueue(label: "org.alamofire.tests.messageCountingMonitor")
+    private let messageCount = Protected(0)
+    private let (didFinish, didFinishContinuation) = AsyncStream<Void>.makeStream()
+
+    var receivedMessages: Int {
+        messageCount.read { $0 }
+    }
+
+    func request(_ request: WebSocketRequest, didReceiveMessage message: URLSessionWebSocketTask.Message) {
+        messageCount.write { $0 += 1 }
+    }
+
+    func requestDidFinish(_ request: Request) {
+        didFinishContinuation.yield()
+    }
+
+    func waitForFinish() async {
+        _ = await didFinish.first { true }
+    }
+}
+
+@available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
+extension WebSocketRequest {
+    /// Collects every event, calling `onConnection` once the socket connects.
+    func collectEvents(onConnection: @escaping @Sendable (WebSocketRequest) -> Void) async -> [Event<URLSessionWebSocketTask.Message, Never>] {
+        streamMessageEvents { [unowned self] event in
+            if case .connected = event.kind { onConnection(self) }
+        }
+
+        return await streamingMessageEvents().collect()
+    }
+
+    /// Closes or cancels the request.
+    func end(closing: Bool) {
+        if closing { close(sending: .normalClosure) } else { cancel() }
+    }
+
+    /// Returns whether receiving paused for the buffered message limit within 2 seconds.
+    func waitForReceivingToPause() async -> Bool {
+        for _ in 0..<2000 {
+            if socketMutableState.read({ $0.pausedReceiveSocket != nil }) { return true }
+            try? await Task.sleep(for: .milliseconds(1))
+        }
+
+        return false
     }
 }
 

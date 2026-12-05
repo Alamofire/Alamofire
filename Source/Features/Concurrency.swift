@@ -783,26 +783,80 @@ extension DispatchQueue {
 public struct StreamOf<Element>: AsyncSequence {
     public typealias AsyncIterator = Iterator
     public typealias BufferingPolicy = AsyncStream<Element>.Continuation.BufferingPolicy
-    typealias Continuation = AsyncStream<Element>.Continuation
+
+    /// Element paired with the weight passed to the stream's `onConsumed` once the element has been consumed or dropped.
+    /// A weight of `0` isn't reported.
+    struct Envelope {
+        let element: Element
+        let weight: Int
+    }
+
+    /// Wraps the underlying `AsyncStream`'s continuation so elements can carry weights reported when consumed.
+    struct Continuation {
+        fileprivate let base: AsyncStream<Envelope>.Continuation
+        fileprivate let onConsumed: (@Sendable (_ weight: Int) -> Void)?
+
+        /// Sets `body` to be called once the stream terminates, whether finished by the producer or abandoned by the
+        /// consumer.
+        func onTermination(_ body: @escaping @Sendable () -> Void) {
+            base.onTermination = { _ in body() }
+        }
+
+        func yield(_ element: sending Element) {
+            base.yield(Envelope(element: element, weight: 0))
+        }
+
+        /// Yields `element`, passing `weight` to the stream's `onConsumed` once the element is returned from the stream's
+        /// iterator, or immediately if the element is dropped by the `BufferingPolicy` or the stream has terminated.
+        func yield(_ element: sending Element, weight: Int) {
+            switch base.yield(Envelope(element: element, weight: weight)) {
+            case .enqueued:
+                break
+            case let .dropped(envelope):
+                report(envelope.weight)
+            case .terminated:
+                report(weight)
+            @unknown default:
+                report(weight)
+            }
+        }
+
+        fileprivate func report(_ weight: Int) {
+            guard weight > 0 else { return }
+
+            onConsumed?(weight)
+        }
+
+        func finish() {
+            base.finish()
+        }
+    }
 
     private let bufferingPolicy: BufferingPolicy
     private let onTermination: (() -> Void)?
-    private let stream: AsyncStream<Element>
+    private let stream: AsyncStream<Envelope>
     private let continuation: Continuation
 
     init(bufferingPolicy: BufferingPolicy = .unbounded,
          onTermination: (() -> Void)? = nil,
+         onConsumed: (@Sendable (_ weight: Int) -> Void)? = nil,
          builder: @escaping (Continuation) -> Void) {
         self.bufferingPolicy = bufferingPolicy
         self.onTermination = onTermination
-        let (stream, continuation) = AsyncStream<Element>.makeStream(of: Element.self, bufferingPolicy: bufferingPolicy)
+        let envelopePolicy: AsyncStream<Envelope>.Continuation.BufferingPolicy = switch bufferingPolicy {
+        case .unbounded: .unbounded
+        case let .bufferingOldest(limit): .bufferingOldest(limit)
+        case let .bufferingNewest(limit): .bufferingNewest(limit)
+        @unknown default: .unbounded
+        }
+        let (stream, continuation) = AsyncStream<Envelope>.makeStream(bufferingPolicy: envelopePolicy)
         self.stream = stream
-        self.continuation = continuation
-        builder(continuation)
+        self.continuation = Continuation(base: continuation, onConsumed: onConsumed)
+        builder(self.continuation)
     }
 
     public func makeAsyncIterator() -> Iterator {
-        Iterator(iterator: stream.makeAsyncIterator()) {
+        Iterator(iterator: stream.makeAsyncIterator(), continuation: continuation) {
             continuation.finish()
             onTermination?()
         }
@@ -821,16 +875,23 @@ public struct StreamOf<Element>: AsyncSequence {
             }
         }
 
-        private var iterator: AsyncStream<Element>.AsyncIterator
+        private var iterator: AsyncStream<Envelope>.AsyncIterator
+        private let continuation: Continuation
         private let token: Token
 
-        init(iterator: AsyncStream<Element>.AsyncIterator, onCancellation: @escaping () -> Void) {
+        init(iterator: AsyncStream<Envelope>.AsyncIterator,
+             continuation: Continuation,
+             onCancellation: @escaping () -> Void) {
             self.iterator = iterator
+            self.continuation = continuation
             token = Token(onDeinit: onCancellation)
         }
 
         public mutating func next() async -> Element? {
-            await iterator.next()
+            guard let envelope = await iterator.next() else { return nil }
+
+            continuation.report(envelope.weight)
+            return envelope.element
         }
     }
 }
