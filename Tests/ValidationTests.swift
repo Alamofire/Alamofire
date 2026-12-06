@@ -29,7 +29,6 @@ import Testing
 @Suite(.storesInstances)
 struct StatusCodeValidationTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func validationForRequestWithAcceptableStatusCodeResponseSucceeds() async {
         // Given
         let session = stored(Session.independent())
@@ -64,7 +63,6 @@ struct StatusCodeValidationTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func validationForRequestWithUnacceptableStatusCodeResponseFails() async {
         // Given
         let session = stored(Session.independent())
@@ -104,7 +102,6 @@ struct StatusCodeValidationTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func validationForRequestWithNoAcceptableStatusCodesFails() async {
         // Given
         let session = stored(Session.independent())
@@ -149,7 +146,6 @@ struct StatusCodeValidationTestCase {
 @Suite(.storesInstances)
 struct ContentTypeValidationTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func validationForRequestWithAcceptableContentTypeResponseSucceeds() async {
         // Given
         let session = stored(Session.independent())
@@ -188,7 +184,6 @@ struct ContentTypeValidationTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func validationForRequestWithAcceptableWildcardContentTypeResponseSucceeds() async {
         // Given
         let session = stored(Session.independent())
@@ -227,7 +222,6 @@ struct ContentTypeValidationTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func validationForRequestWithUnacceptableContentTypeResponseFails() async {
         // Given
         let session = stored(Session.independent())
@@ -268,7 +262,6 @@ struct ContentTypeValidationTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func contentTypeValidationFailureSortsPossibleContentTypes() async {
         // Given
         let session = stored(Session.independent())
@@ -343,7 +336,6 @@ struct ContentTypeValidationTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func validationForRequestWithNoAcceptableContentTypeResponseFails() async {
         // Given
         let session = stored(Session.independent())
@@ -384,7 +376,6 @@ struct ContentTypeValidationTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func validationForRequestWithNoAcceptableContentTypeResponseSucceedsWhenNoDataIsReturned() async {
         // Given
         let session = stored(Session.independent())
@@ -424,7 +415,6 @@ struct ContentTypeValidationTestCase {
 @Suite(.storesInstances)
 struct MultipleValidationTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func validationForRequestWithAcceptableStatusCodeAndContentTypeResponseSucceeds() async {
         // Given
         let session = stored(Session.independent())
@@ -461,7 +451,6 @@ struct MultipleValidationTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func validationForRequestWithUnacceptableStatusCodeAndContentTypeResponseFailsWithStatusCodeError() async {
         // Given
         let session = stored(Session.independent())
@@ -503,7 +492,6 @@ struct MultipleValidationTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func validationForRequestWithUnacceptableStatusCodeAndContentTypeResponseFailsWithContentTypeError() async {
         // Given
         let session = stored(Session.independent())
@@ -551,7 +539,6 @@ struct MultipleValidationTestCase {
 @Suite(.storesInstances)
 struct AutomaticValidationTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func validationForRequestWithAcceptableStatusCodeAndContentTypeResponseSucceeds() async {
         // Given
         let session = stored(Session.independent())
@@ -582,7 +569,6 @@ struct AutomaticValidationTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func validationForRequestWithUnacceptableStatusCodeResponseFails() async {
         // Given
         let session = stored(Session.independent())
@@ -622,7 +608,6 @@ struct AutomaticValidationTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func validationForRequestWithAcceptableWildcardContentTypeResponseSucceeds() async {
         // Given
         let session = stored(Session.independent())
@@ -653,7 +638,6 @@ struct AutomaticValidationTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func validationForRequestWithAcceptableComplexContentTypeResponseSucceeds() async {
         // Given
         let session = stored(Session.independent())
@@ -687,7 +671,6 @@ struct AutomaticValidationTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func validationForRequestWithUnacceptableContentTypeResponseFails() async {
         // Given
         let session = stored(Session.independent())
@@ -767,7 +750,6 @@ extension DownloadRequest {
 @Suite(.storesInstances)
 struct CustomValidationTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func customValidationClosureHasAccessToServerResponseData() async {
         // Given
         let session = stored(Session.independent())
@@ -814,7 +796,6 @@ struct CustomValidationTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func customValidationCanThrowCustomError() async {
         // Given
         let session = stored(Session.independent())
@@ -851,7 +832,6 @@ struct CustomValidationTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func validationExtensionHasAccessToServerResponseData() async {
         // Given
         let session = stored(Session.independent())
@@ -886,7 +866,6 @@ struct CustomValidationTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func validationExtensionCanThrowCustomError() async {
         // Given
         let session = stored(Session.independent())

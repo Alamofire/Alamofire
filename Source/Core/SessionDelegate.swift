@@ -28,8 +28,8 @@ import Foundation
 open class SessionDelegate: NSObject, @unchecked Sendable {
     private let fileManager: FileManager
 
-    weak var stateProvider: (any SessionStateProvider)?
-    var eventMonitor: (any EventMonitor)?
+    weak var stateProvider: any SessionStateProvider?
+    var eventMonitor: any EventMonitor?
     var sessionInvalidationCleanup = Protected<(() -> Void)?>(nil)
 
     /// Creates an instance from the given `FileManager`.
@@ -64,20 +64,20 @@ open class SessionDelegate: NSObject, @unchecked Sendable {
 /// Type which provides various `Session` state values.
 protocol SessionStateProvider: AnyObject, Sendable {
     var serverTrustManager: ServerTrustManager? { get }
-    var redirectHandler: (any RedirectHandler)? { get }
-    var cachedResponseHandler: (any CachedResponseHandler)? { get }
+    var redirectHandler: any RedirectHandler? { get }
+    var cachedResponseHandler: any CachedResponseHandler? { get }
 
     func request(for task: URLSessionTask) -> Request?
     func didGatherMetricsForTask(_ task: URLSessionTask)
     func didCompleteTask(_ task: URLSessionTask, completion: @escaping () -> Void)
     func credential(for task: URLSessionTask, in protectionSpace: URLProtectionSpace) -> URLCredential?
-    func cancelRequestsForSessionInvalidation(with error: (any Error)?)
+    func cancelRequestsForSessionInvalidation(with error: any Error?)
 }
 
 // MARK: URLSessionDelegate
 
 extension SessionDelegate: URLSessionDelegate {
-    open func urlSession(_ session: URLSession, didBecomeInvalidWithError error: (any Error)?) {
+    open func urlSession(_ session: URLSession, didBecomeInvalidWithError error: any Error?) {
         eventMonitor?.urlSession(session, didBecomeInvalidWithError: error)
 
         // When invalidated due to Session.deinit, stateProvider will already have dropped to nil.
@@ -191,20 +191,6 @@ extension SessionDelegate: URLSessionTaskDelegate {
 
     open func urlSession(_ session: URLSession,
                          task: URLSessionTask,
-                         needNewBodyStream completionHandler: @escaping (InputStream?) -> Void) {
-        eventMonitor?.urlSession(session, taskNeedsNewBodyStream: task)
-
-        guard let request = request(for: task, as: UploadRequest.self) else {
-            requestNotFound("needNewBodyStream did not find UploadRequest.")
-            completionHandler(nil)
-            return
-        }
-
-        completionHandler(request.inputStream())
-    }
-
-    open func urlSession(_ session: URLSession,
-                         task: URLSessionTask,
                          willPerformHTTPRedirection response: HTTPURLResponse,
                          newRequest request: URLRequest,
                          completionHandler: @escaping (URLRequest?) -> Void) {
@@ -225,7 +211,7 @@ extension SessionDelegate: URLSessionTaskDelegate {
         stateProvider?.didGatherMetricsForTask(task)
     }
 
-    open func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+    open func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: any Error?) {
         eventMonitor?.urlSession(session, task: task, didCompleteWithError: error)
 
         let request = stateProvider?.request(for: task)
@@ -235,7 +221,6 @@ extension SessionDelegate: URLSessionTaskDelegate {
         }
     }
 
-    @available(macOS 10.13, iOS 11.0, tvOS 11.0, watchOS 4.0, *)
     open func urlSession(_ session: URLSession, taskIsWaitingForConnectivity task: URLSessionTask) {
         eventMonitor?.urlSession(session, taskIsWaitingForConnectivity: task)
     }
@@ -294,7 +279,6 @@ extension SessionDelegate: URLSessionDataDelegate {
 
 #if canImport(Darwin) && !canImport(FoundationNetworking)
 
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 extension SessionDelegate: URLSessionWebSocketDelegate {
     open func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
         // TODO: Add event monitor method.

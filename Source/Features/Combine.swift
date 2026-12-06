@@ -31,7 +31,6 @@ import Foundation
 // MARK: - DataRequest / UploadRequest
 
 /// A Combine `Publisher` that publishes the `DataResponse<Value, AFError>` of the provided `DataRequest`.
-@available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
 public struct DataResponsePublisher<Value: Sendable>: Publisher {
     public typealias Output = DataResponse<Value, AFError>
     public typealias Failure = Never
@@ -120,10 +119,8 @@ public struct DataResponsePublisher<Value: Sendable>: Publisher {
     }
 }
 
-@available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
 extension DataResponsePublisher where Value == Data? {
     /// Creates an instance which publishes a `DataResponse<Data?, AFError>` value without serialization.
-    @available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
     public init(_ request: DataRequest, queue: DispatchQueue) {
         self.request = request
         responseHandler = { request.response(queue: queue, completionHandler: $0) }
@@ -138,7 +135,6 @@ extension DataRequest {
     ///   - queue:      `DispatchQueue` on which the `DataResponse` will be published. `.main` by default.
     ///
     /// - Returns:      The `DataResponsePublisher`.
-    @available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
     public func publishResponse<Serializer: ResponseSerializer, T>(using serializer: Serializer, on queue: DispatchQueue = .main) -> DataResponsePublisher<T>
         where Serializer.SerializedObject == T {
         DataResponsePublisher(self, queue: queue, serializer: serializer)
@@ -156,7 +152,6 @@ extension DataRequest {
     ///   - emptyRequestMethods: `Set<HTTPMethod>` of `HTTPMethod`s for which empty responses are allowed, regardless of
     ///                          status code. `[.head]` by default.
     /// - Returns:               The `DataResponsePublisher`.
-    @available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
     public func publishData(queue: DispatchQueue = .main,
                             preprocessor: any DataPreprocessor = DataResponseSerializer.defaultDataPreprocessor,
                             emptyResponseCodes: Set<Int> = DataResponseSerializer.defaultEmptyResponseCodes,
@@ -183,7 +178,6 @@ extension DataRequest {
     ///                          status code. `[.head]` by default.
     ///
     /// - Returns:               The `DataResponsePublisher`.
-    @available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
     public func publishString(queue: DispatchQueue = .main,
                               preprocessor: any DataPreprocessor = StringResponseSerializer.defaultDataPreprocessor,
                               encoding: String.Encoding? = nil,
@@ -193,22 +187,6 @@ extension DataRequest {
                                                         encoding: encoding,
                                                         emptyResponseCodes: emptyResponseCodes,
                                                         emptyRequestMethods: emptyRequestMethods),
-                        on: queue)
-    }
-
-    @_disfavoredOverload
-    @available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
-    @available(*, deprecated, message: "Renamed publishDecodable(type:queue:preprocessor:decoder:emptyResponseCodes:emptyRequestMethods).")
-    public func publishDecodable<T: Decodable>(type: T.Type = T.self,
-                                               queue: DispatchQueue = .main,
-                                               preprocessor: any DataPreprocessor = DecodableResponseSerializer<T>.defaultDataPreprocessor,
-                                               decoder: any DataDecoder = JSONDecoder(),
-                                               emptyResponseCodes: Set<Int> = DecodableResponseSerializer<T>.defaultEmptyResponseCodes,
-                                               emptyResponseMethods: Set<HTTPMethod> = DecodableResponseSerializer<T>.defaultEmptyRequestMethods) -> DataResponsePublisher<T> {
-        publishResponse(using: DecodableResponseSerializer(dataPreprocessor: preprocessor,
-                                                           decoder: decoder,
-                                                           emptyResponseCodes: emptyResponseCodes,
-                                                           emptyRequestMethods: emptyResponseMethods),
                         on: queue)
     }
 
@@ -228,7 +206,6 @@ extension DataRequest {
     ///                          status code. `[.head]` by default.
     ///
     /// - Returns:               The `DataResponsePublisher`.
-    @available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
     public func publishDecodable<T: Decodable>(type: T.Type = T.self,
                                                queue: DispatchQueue = .main,
                                                preprocessor: any DataPreprocessor = DecodableResponseSerializer<T>.defaultDataPreprocessor,
@@ -247,14 +224,12 @@ extension DataRequest {
     ///   - queue: `DispatchQueue` on which the `DataResponse` will be published. `.main` by default.
     ///
     /// - Returns: The `DataResponsePublisher`.
-    @available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
     public func publishUnserialized(queue: DispatchQueue = .main) -> DataResponsePublisher<Data?> {
         DataResponsePublisher(self, queue: queue)
     }
 }
 
 // A Combine `Publisher` that publishes a sequence of `Stream<Value, AFError>` values received by the provided `DataStreamRequest`.
-@available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
 public struct DataStreamPublisher<Value: Sendable>: Publisher {
     public typealias Output = DataStreamRequest.Stream<Value, AFError>
     public typealias Failure = Never
@@ -349,7 +324,6 @@ extension DataStreamRequest {
     ///   - serializer: `DataStreamSerializer` used to serialize the streamed `Data`.
     ///   - queue:      `DispatchQueue` on which the `DataRequest.Stream` values will be published. `.main` by default.
     /// - Returns:      The `DataStreamPublisher`.
-    @available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
     public func publishStream<Serializer: DataStreamSerializer>(using serializer: Serializer,
                                                                 on queue: DispatchQueue = .main) -> DataStreamPublisher<Serializer.SerializedObject> {
         DataStreamPublisher(self, queue: queue, serializer: serializer)
@@ -361,7 +335,6 @@ extension DataStreamRequest {
     /// - Parameters:
     ///   - queue:      `DispatchQueue` on which the `DataRequest.Stream` values will be published. `.main` by default.
     /// - Returns:      The `DataStreamPublisher`.
-    @available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
     public func publishData(queue: DispatchQueue = .main) -> DataStreamPublisher<Data> {
         publishStream(using: PassthroughStreamSerializer(), on: queue)
     }
@@ -372,7 +345,6 @@ extension DataStreamRequest {
     /// - Parameters:
     ///   - queue:      `DispatchQueue` on which the `DataRequest.Stream` values will be published. `.main` by default.
     /// - Returns:      The `DataStreamPublisher`.
-    @available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
     public func publishString(queue: DispatchQueue = .main) -> DataStreamPublisher<String> {
         publishStream(using: StringStreamSerializer(), on: queue)
     }
@@ -387,7 +359,6 @@ extension DataStreamRequest {
     ///   - preprocessor: `DataPreprocessor` which filters incoming stream `Data` before serialization.
     ///                   `PassthroughPreprocessor()` by default.
     /// - Returns:        The `DataStreamPublisher`.
-    @available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
     public func publishDecodable<T: Decodable>(type: T.Type = T.self,
                                                queue: DispatchQueue = .main,
                                                decoder: any DataDecoder = JSONDecoder(),
@@ -399,7 +370,6 @@ extension DataStreamRequest {
 }
 
 /// A Combine `Publisher` that publishes the `DownloadResponse<Value, AFError>` of the provided `DownloadRequest`.
-@available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
 public struct DownloadResponsePublisher<Value: Sendable>: Publisher {
     public typealias Output = DownloadResponse<Value, AFError>
     public typealias Failure = Never
@@ -427,7 +397,6 @@ public struct DownloadResponsePublisher<Value: Sendable>: Publisher {
     ///   - request:    `DownloadRequest` for which to publish the response.
     ///   - queue:      `DispatchQueue` on which the `DataResponse` value will be published. `.main` by default.
     ///   - serializer: `DownloadResponseSerializerProtocol` used to produce the published `DownloadResponse`.
-    @available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
     public init<Serializer: DownloadResponseSerializerProtocol>(_ request: DownloadRequest,
                                                                 queue: DispatchQueue,
                                                                 serializer: Serializer)
@@ -497,7 +466,6 @@ extension DownloadRequest {
     ///   - queue:      `DispatchQueue` on which the `DownloadResponse` will be published.`.main` by default.
     ///
     /// - Returns:      The `DownloadResponsePublisher`.
-    @available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
     public func publishResponse<Serializer: ResponseSerializer, T>(using serializer: Serializer, on queue: DispatchQueue = .main) -> DownloadResponsePublisher<T>
         where Serializer.SerializedObject == T {
         DownloadResponsePublisher(self, queue: queue, serializer: serializer)
@@ -511,7 +479,6 @@ extension DownloadRequest {
     ///   - queue:      `DispatchQueue` on which the `DownloadResponse` will be published.`.main` by default.
     ///
     /// - Returns:      The `DownloadResponsePublisher`.
-    @available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
     public func publishResponse<Serializer: DownloadResponseSerializerProtocol, T>(using serializer: Serializer, on queue: DispatchQueue = .main) -> DownloadResponsePublisher<T>
         where Serializer.SerializedObject == T {
         DownloadResponsePublisher(self, queue: queue, serializer: serializer)
@@ -523,7 +490,6 @@ extension DownloadRequest {
     /// - Parameter queue: `DispatchQueue` on which the `DownloadResponse` will be published. `.main` by default.
     ///
     /// - Returns:         The `DownloadResponsePublisher`.
-    @available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
     public func publishURL(queue: DispatchQueue = .main) -> DownloadResponsePublisher<URL> {
         publishResponse(using: URLResponseSerializer(), on: queue)
     }
@@ -541,7 +507,6 @@ extension DownloadRequest {
     ///                          status code. `[.head]` by default.
     ///
     /// - Returns:               The `DownloadResponsePublisher`.
-    @available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
     public func publishData(queue: DispatchQueue = .main,
                             preprocessor: any DataPreprocessor = DataResponseSerializer.defaultDataPreprocessor,
                             emptyResponseCodes: Set<Int> = DataResponseSerializer.defaultEmptyResponseCodes,
@@ -568,7 +533,6 @@ extension DownloadRequest {
     ///                          status code. `[.head]` by default.
     ///
     /// - Returns:               The `DownloadResponsePublisher`.
-    @available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
     public func publishString(queue: DispatchQueue = .main,
                               preprocessor: any DataPreprocessor = StringResponseSerializer.defaultDataPreprocessor,
                               encoding: String.Encoding? = nil,
@@ -578,22 +542,6 @@ extension DownloadRequest {
                                                         encoding: encoding,
                                                         emptyResponseCodes: emptyResponseCodes,
                                                         emptyRequestMethods: emptyRequestMethods),
-                        on: queue)
-    }
-
-    @_disfavoredOverload
-    @available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
-    @available(*, deprecated, message: "Renamed publishDecodable(type:queue:preprocessor:decoder:emptyResponseCodes:emptyRequestMethods).")
-    public func publishDecodable<T: Decodable>(type: T.Type = T.self,
-                                               queue: DispatchQueue = .main,
-                                               preprocessor: any DataPreprocessor = DecodableResponseSerializer<T>.defaultDataPreprocessor,
-                                               decoder: any DataDecoder = JSONDecoder(),
-                                               emptyResponseCodes: Set<Int> = DecodableResponseSerializer<T>.defaultEmptyResponseCodes,
-                                               emptyResponseMethods: Set<HTTPMethod> = DecodableResponseSerializer<T>.defaultEmptyRequestMethods) -> DownloadResponsePublisher<T> {
-        publishResponse(using: DecodableResponseSerializer(dataPreprocessor: preprocessor,
-                                                           decoder: decoder,
-                                                           emptyResponseCodes: emptyResponseCodes,
-                                                           emptyRequestMethods: emptyResponseMethods),
                         on: queue)
     }
 
@@ -612,7 +560,6 @@ extension DownloadRequest {
     ///                          of status code. `[.head]` by default.
     ///
     /// - Returns:               The `DownloadResponsePublisher`.
-    @available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
     public func publishDecodable<T: Decodable>(type: T.Type = T.self,
                                                queue: DispatchQueue = .main,
                                                preprocessor: any DataPreprocessor = DecodableResponseSerializer<T>.defaultDataPreprocessor,
@@ -627,10 +574,8 @@ extension DownloadRequest {
     }
 }
 
-@available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
 extension DownloadResponsePublisher where Value == URL? {
     /// Creates an instance which publishes a `DownloadResponse<URL?, AFError>` value without serialization.
-    @available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
     public init(_ request: DownloadRequest, queue: DispatchQueue) {
         self.request = request
         responseHandler = { request.response(queue: queue, completionHandler: $0) }
@@ -643,7 +588,6 @@ extension DownloadRequest {
     /// - Parameter queue: `DispatchQueue` on which the `DownloadResponse` will be published. `.main` by default.
     ///
     /// - Returns:         The `DownloadResponsePublisher`.
-    @available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
     public func publishUnserialized(on queue: DispatchQueue = .main) -> DownloadResponsePublisher<URL?> {
         DownloadResponsePublisher(self, queue: queue)
     }

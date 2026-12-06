@@ -30,7 +30,6 @@ import Testing
 /// Call `complete()` from a callback, then `await wait()` later in the test. If the completion doesn't happen within
 /// `timeout` seconds of starting to wait, `wait()` records an issue and returns, like `waitForExpectations(timeout:)`.
 /// Waiting suspends the test's task rather than blocking a thread.
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 final class Completion: @unchecked Sendable {
     /// What's being waited for, used in recorded issues.
     let description: String
@@ -70,7 +69,7 @@ final class Completion: @unchecked Sendable {
     init(_ description: String,
          expectedCount: Int = 1,
          timeout: TimeInterval = Completion.defaultTimeout,
-         fileID: String = #fileID,
+         fileID: String = #file,
          filePath: String = #filePath,
          line: Int = #line,
          column: Int = #column) {
@@ -119,7 +118,7 @@ final class Completion: @unchecked Sendable {
                              object: AnyObject? = nil,
                              center: NotificationCenter = .default,
                              timeout: TimeInterval = Completion.defaultTimeout,
-                             fileID: String = #fileID,
+                             fileID: String = #file,
                              filePath: String = #filePath,
                              line: Int = #line,
                              column: Int = #column,
@@ -174,7 +173,7 @@ final class Completion: @unchecked Sendable {
     ///
     /// Magic identifiers are separate parameters, rather than one `SourceLocation` default, because they're only
     /// evaluated at the call site when they're the whole default argument.
-    func wait(fileID: String = #fileID, filePath: String = #filePath, line: Int = #line, column: Int = #column) async {
+    func wait(fileID: String = #file, filePath: String = #filePath, line: Int = #line, column: Int = #column) async {
         await wait(timeout: timeout,
                    sourceLocation: SourceLocation(fileID: fileID, filePath: filePath, line: line, column: column))
     }
@@ -258,10 +257,9 @@ final class Completion: @unchecked Sendable {
 /// The completions share one deadline, the longest of their `timeout`s from when waiting starts, and each one that
 /// isn't completed by then records an issue. With `enforceOrder`, an issue is also recorded unless the completions
 /// reached their expected counts in the order given.
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 func wait(for completions: [Completion],
           enforceOrder: Bool = false,
-          fileID: String = #fileID,
+          fileID: String = #file,
           filePath: String = #filePath,
           line: Int = #line,
           column: Int = #column) async {
@@ -309,7 +307,6 @@ private final class CompletionOrder: @unchecked Sendable {
 @Suite
 struct CompletionTests {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func waitReturnsWhenCompletedBeforeWaiting() async {
         // Given
         let completion = Completion("completed before waiting")
@@ -322,7 +319,6 @@ struct CompletionTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func waitReturnsWhenCompletedWhileWaiting() async {
         // Given
         let completion = Completion("completed while waiting", timeout: .scheduling)
@@ -335,7 +331,6 @@ struct CompletionTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func waitReturnsOnlyAfterExpectedCountCompletions() async {
         // Given
         let completion = Completion("three completions", expectedCount: 3, timeout: .scheduling)
@@ -350,7 +345,6 @@ struct CompletionTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func waitRecordsIssueOnTimeout() async {
         // Given
         let completion = Completion("never completed", expectedCount: 2, timeout: 0.1)
@@ -368,7 +362,6 @@ struct CompletionTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func extraCompletionRecordsIssue() async {
         // Given
         let completion = Completion("completed twice")
@@ -384,7 +377,6 @@ struct CompletionTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func waitForCompletionsInOrder() async {
         // Given
         let first = Completion("first", timeout: .scheduling)
@@ -404,7 +396,6 @@ struct CompletionTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func waitForCompletionsOutOfOrderRecordsIssue() async {
         // Given
         let first = Completion("first")
@@ -424,7 +415,6 @@ struct CompletionTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func notificationCompletionCompletesOnAcceptedNotificationOnly() async {
         // Given
         let center = NotificationCenter()
@@ -444,7 +434,6 @@ struct CompletionTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func notificationCompletionStopsObservingAfterCompleting() async {
         // Given
         let center = NotificationCenter()

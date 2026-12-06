@@ -1,5 +1,6 @@
 version: 1
-external_links:
-  documentation: "https://alamofire.github.io/Alamofire/"
+builder:
+  configs:
+    - documentation_targets: [Alamofire]
 metadata:
   authors: "Jon Shier, Christian Noon"

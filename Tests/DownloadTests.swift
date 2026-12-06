@@ -29,7 +29,6 @@ import Testing
 @Suite(.storesInstances)
 struct DownloadInitializationTests {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadClassMethodWithMethodURLAndDestination() async {
         // Given
         let session = stored(Session.independent())
@@ -51,7 +50,6 @@ struct DownloadInitializationTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadClassMethodWithMethodURLHeadersAndDestination() async {
         // Given
         let session = stored(Session.independent())
@@ -87,7 +85,6 @@ struct DownloadResponseTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadRequest() async {
         // Given
         let session = stored(Session.independent())
@@ -128,7 +125,6 @@ struct DownloadResponseTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadRequestResponseURLProducesURL() async throws {
         // Given
         let session = stored(Session.independent())
@@ -156,7 +152,6 @@ struct DownloadResponseTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func cancelledDownloadRequest() async {
         // Given: a session that doesn't resume requests, so cancelling can't race a response.
         let session = stored(Session.independent(startRequestsImmediately: false))
@@ -184,7 +179,6 @@ struct DownloadResponseTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadRequestWithProgress() async {
         // Given
         let session = stored(Session.independent())
@@ -232,7 +226,6 @@ struct DownloadResponseTests {
 
     #if canImport(ObjectiveC) // Overriding SessionDelegate's URLSession methods needs the Objective-C runtime.
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadProgressCompletesWhenURLSessionReportsNoWrittenBytes() async {
         // Given
         let session = stored(Session.independent(delegate: WrittenBytesDroppingSessionDelegate()))
@@ -258,7 +251,6 @@ struct DownloadResponseTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func resumedDownloadProgressCompletesWhenURLSessionReportsNoWrittenBytes() async {
         // Given
         let session = stored(Session.independent())
@@ -303,7 +295,6 @@ struct DownloadResponseTests {
     #endif
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadRequestWithParameters() async {
         // Given
         let session = stored(Session.independent())
@@ -342,7 +333,6 @@ struct DownloadResponseTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadRequestWithHeaders() async {
         // Given
         let session = stored(Session.independent())
@@ -380,7 +370,6 @@ struct DownloadResponseTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadingFileAndMovingToDirectoryThatDoesNotExistThrowsError() async {
         // Given
         let session = stored(Session.independent())
@@ -408,7 +397,6 @@ struct DownloadResponseTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadOptionsCanCreateIntermediateDirectoriesPriorToMovingFile() async {
         // Given
         let session = stored(Session.independent())
@@ -435,7 +423,6 @@ struct DownloadResponseTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadingFileAndMovingToDestinationThatIsOccupiedThrowsError() async throws {
         // Given
         let session = stored(Session.independent())
@@ -469,7 +456,6 @@ struct DownloadResponseTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadOptionsCanRemovePreviousFilePriorToMovingFile() async {
         // Given
         let session = stored(Session.independent())
@@ -507,7 +493,6 @@ struct DownloadResponseTests {
 @Suite(.storesInstances)
 struct DownloadRequestEventsTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadRequestTriggersAllAppropriateLifetimeEvents() async {
         // Given
         let eventMonitor = ClosureEventMonitor()
@@ -563,7 +548,6 @@ struct DownloadRequestEventsTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func cancelledDownloadRequestTriggersAllAppropriateLifetimeEvents() async {
         // Given
         let eventMonitor = ClosureEventMonitor()
@@ -619,7 +603,6 @@ struct DownloadRequestEventsTestCase {
 @Suite(.storesInstances)
 struct DownloadResumeDataTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func cancelledDownloadRequestDoesNotProduceResumeData() async {
         // Given
         let session = stored(Session.independent())
@@ -656,7 +639,6 @@ struct DownloadResumeDataTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadRequestProducesResumeDataOnError() async {
         // Given
         let session = stored(Session.independent())
@@ -689,7 +671,6 @@ struct DownloadResumeDataTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func cancelledDownloadResponseDataMatchesResumeData() async {
         // Given
         let session = stored(Session.independent())
@@ -728,7 +709,6 @@ struct DownloadResumeDataTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func cancelledDownloadResumeDataIsAvailableWithDecodableResponseSerializer() async {
         // Given
         let session = stored(Session.independent())
@@ -768,7 +748,6 @@ struct DownloadResumeDataTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func cancelledDownloadCanBeResumedWithResumeData() async {
         // Given
         let session = stored(Session.independent())
@@ -833,7 +812,6 @@ struct DownloadResumeDataTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func cancelledDownloadProducesMatchingResumeData() async {
         // Given
         let session = stored(Session.independent())
@@ -879,7 +857,6 @@ struct DownloadResumeDataTestCase {
 @Suite(.storesInstances)
 struct DownloadResponseMapTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func mapTransformsSuccessValue() async {
         // Given
         let session = stored(Session.independent())
@@ -909,7 +886,6 @@ struct DownloadResponseMapTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func mapPreservesFailureError() async {
         // Given
         let session = stored(Session.independent())
@@ -942,7 +918,6 @@ struct DownloadResponseMapTestCase {
 @Suite(.storesInstances)
 struct DownloadResponseTryMapTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func tryMapTransformsSuccessValue() async {
         // Given
         let session = stored(Session.independent())
@@ -972,7 +947,6 @@ struct DownloadResponseTryMapTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func tryMapCatchesTransformationError() async {
         // Given
         let session = stored(Session.independent())
@@ -1008,7 +982,6 @@ struct DownloadResponseTryMapTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func tryMapPreservesFailureError() async {
         // Given
         let session = stored(Session.independent())
@@ -1039,7 +1012,6 @@ struct DownloadResponseTryMapTestCase {
 @Suite(.storesInstances)
 struct DownloadResponseMapErrorTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func mapErrorTransformsFailureValue() async {
         // Given
         let session = stored(Session.independent())
@@ -1073,7 +1045,6 @@ struct DownloadResponseMapErrorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func mapErrorPreservesSuccessValue() async {
         // Given
         let session = stored(Session.independent())
@@ -1104,7 +1075,6 @@ struct DownloadResponseMapErrorTestCase {
 @Suite(.storesInstances)
 struct DownloadResponseTryMapErrorTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func tryMapErrorPreservesSuccessValue() async {
         // Given
         let session = stored(Session.independent())
@@ -1131,7 +1101,6 @@ struct DownloadResponseTryMapErrorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func tryMapErrorCatchesTransformationError() async {
         // Given
         let session = stored(Session.independent())
@@ -1166,7 +1135,6 @@ struct DownloadResponseTryMapErrorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func tryMapErrorTransformsError() async {
         // Given
         let session = stored(Session.independent())

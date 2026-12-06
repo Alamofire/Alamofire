@@ -29,8 +29,8 @@ import Foundation
 #endif
 
 // Enforce minimum Swift version for all platforms and build systems.
-#if compiler(<6.2)
-#error("Alamofire doesn't support Swift compiler versions below 6.2.")
+#if compiler(<6.4)
+#error("Alamofire doesn't support Swift compiler versions below 6.4.")
 #endif
 
 /// Reference to `Session.default` for quick bootstrapping and examples.
@@ -39,5 +39,5 @@ public let AF = Session.default
 /// Namespace for informational Alamofire values.
 public enum AFInfo {
     /// Current Alamofire version.
-    public static let version = "5.12.2"
+    public static let version = "6.0.0"
 }

@@ -29,7 +29,6 @@ import Testing
 @Suite(.storesInstances)
 struct RequestResponseTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestResponse() async {
         // Given
         let session = stored(Session.independent())
@@ -54,7 +53,6 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataRequestReceivesInitialResponse() async {
         // Given
         let session = stored(Session.independent())
@@ -86,7 +84,6 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataRequestOnHTTPResponseCanAllow() async {
         // Given
         let session = stored(Session.independent())
@@ -119,7 +116,6 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataRequestOnHTTPResponseCanCancel() async {
         // Given
         let session = stored(Session.independent())
@@ -153,7 +149,6 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestResponseWithProgress() async {
         // Given
         let session = stored(Session.independent())
@@ -200,7 +195,6 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func postRequestWithUnicodeParameters() async {
         // Given
         let session = stored(Session.independent())
@@ -238,7 +232,6 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func postRequestWithBase64EncodedImages() async {
         // Given
         let session = stored(Session.independent())
@@ -291,7 +284,6 @@ struct RequestResponseTestCase {
     // MARK: Queues
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func responseSerializationWorksWithSerializationQueue() async {
         // Given
         let queue = DispatchQueue(label: "org.alamofire.testSerializationQueue")
@@ -312,7 +304,6 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestsWorksWithRequestAndSerializationQueues() async {
         // Given
         let requestQueue = DispatchQueue(label: "org.alamofire.testRequestQueue")
@@ -334,7 +325,6 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestsWorksWithConcurrentRequestAndSerializationQueues() async {
         // Given
         let requestQueue = DispatchQueue(label: "org.alamofire.testRequestQueue", attributes: .concurrent)
@@ -364,7 +354,6 @@ struct RequestResponseTestCase {
     // MARK: Encodable Parameters
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestsCanPassEncodableParametersAsJSONBodyData() async {
         // Given
         let session = stored(Session.independent())
@@ -386,7 +375,6 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestsCanPassEncodableParametersAsAURLQuery() async {
         // Given
         let session = stored(Session.independent())
@@ -408,7 +396,6 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestsCanPassEncodableParametersAsURLEncodedBodyData() async {
         // Given
         let session = stored(Session.independent())
@@ -432,7 +419,6 @@ struct RequestResponseTestCase {
     // MARK: Lifetime Events
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func automaticallyResumedRequestReceivesAppropriateLifetimeEvents() async {
         // Given
         let eventMonitor = ClosureEventMonitor()
@@ -459,7 +445,6 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func instanceAutomaticallyResumedRequestReceivesAppropriateLifetimeEvents() async {
         // Given
         let eventMonitor = ClosureEventMonitor()
@@ -486,7 +471,6 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func automaticallyAndManuallyResumedRequestReceivesAppropriateLifetimeEvents() async {
         // Given
         let eventMonitor = ClosureEventMonitor()
@@ -516,7 +500,6 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func manuallyResumedRequestReceivesAppropriateLifetimeEvents() async {
         // Given
         let eventMonitor = ClosureEventMonitor()
@@ -546,7 +529,6 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func instanceManuallyResumedRequestReceivesAppropriateLifetimeEvents() async {
         // Given
         let eventMonitor = ClosureEventMonitor()
@@ -576,7 +558,6 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestManuallyResumedManyTimesOnlyReceivesAppropriateLifetimeEvents() async {
         // Given
         let eventMonitor = ClosureEventMonitor()
@@ -606,7 +587,6 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestInstanceManuallyResumedManyTimesOnlyReceivesAppropriateLifetimeEvents() async {
         // Given
         let eventMonitor = ClosureEventMonitor()
@@ -636,7 +616,6 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestManuallySuspendedManyTimesAfterAutomaticResumeOnlyReceivesAppropriateLifetimeEvents() async {
         // Given
         let eventMonitor = ClosureEventMonitor()
@@ -663,7 +642,6 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestManuallySuspendedManyTimesOnlyReceivesAppropriateLifetimeEvents() async {
         // Given
         let eventMonitor = ClosureEventMonitor()
@@ -692,11 +670,9 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestManuallyCancelledManyTimesAfterAutomaticResumeOnlyReceivesAppropriateLifetimeEvents() async {
         // Given
-        let queue = DispatchQueue(label: "org.alamofire.testQueue")
-        let eventMonitor = ClosureEventMonitor(queue: queue)
+        let eventMonitor = ClosureEventMonitor()
         let session = stored(Session.independent(eventMonitors: [eventMonitor]))
 
         let didFinish = Completion("request should finish")
@@ -726,7 +702,6 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestManuallyCancelledManyTimesOnlyReceivesAppropriateLifetimeEvents() async {
         // Given
         let eventMonitor = ClosureEventMonitor()
@@ -757,7 +732,6 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestManuallyCancelledManyTimesOnManyQueuesOnlyReceivesAppropriateLifetimeEvents() async {
         // Given
         let eventMonitor = ClosureEventMonitor()
@@ -790,7 +764,6 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestTriggersAllAppropriateLifetimeEvents() async {
         // Given
         let eventMonitor = ClosureEventMonitor()
@@ -844,7 +817,6 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func cancelledRequestTriggersAllAppropriateLifetimeEvents() async {
         // Given
         let eventMonitor = ClosureEventMonitor()
@@ -893,7 +865,6 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func appendingResponseSerializerToCancelledRequestCallsCompletion() async {
         // Given
         let session = stored(Session.independent())
@@ -926,7 +897,6 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func appendingResponseSerializerToCompletedRequestInsideCompletionResumesRequest() async {
         // Given
         let session = stored(Session.independent())
@@ -964,7 +934,6 @@ struct RequestResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func appendingResponseSerializerToCompletedRequestOutsideCompletionResumesRequest() async {
         // Given
         let session = stored(Session.independent())
@@ -999,7 +968,6 @@ struct RequestResponseTestCase {
 @Suite(.storesInstances)
 struct RequestDescriptionTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestDescription() async {
         // Given
         let url = Endpoint().url
@@ -1069,7 +1037,6 @@ struct RequestCURLDescriptionTestCase {
     // MARK: Tests
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func getRequestCURLDescription() async {
         // Given
         let url = Endpoint().url
@@ -1092,7 +1059,6 @@ struct RequestCURLDescriptionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func getRequestCURLDescriptionOnMainQueue() async {
         // Given
         let url = Endpoint().url
@@ -1117,7 +1083,6 @@ struct RequestCURLDescriptionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func getRequestCURLDescriptionSynchronous() async {
         // Given
         let url = Endpoint().url
@@ -1143,7 +1108,6 @@ struct RequestCURLDescriptionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func getRequestCURLDescriptionCanBeRequestedManyTimes() async {
         // Given
         let url = Endpoint().url
@@ -1171,7 +1135,6 @@ struct RequestCURLDescriptionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func getRequestWithCustomHeaderCURLDescription() async {
         // Given
         let url = Endpoint().url
@@ -1192,7 +1155,6 @@ struct RequestCURLDescriptionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func getRequestWithDuplicateHeadersDebugDescription() async {
         // Given
         let url = Endpoint().url
@@ -1222,7 +1184,6 @@ struct RequestCURLDescriptionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func postRequestCURLDescription() async {
         // Given
         let url = Endpoint.method(.post).url
@@ -1244,7 +1205,6 @@ struct RequestCURLDescriptionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func postRequestWithJSONParametersCURLDescription() async {
         // Given
         let url = Endpoint.method(.post).url
@@ -1257,7 +1217,7 @@ struct RequestCURLDescriptionTestCase {
                           "f'oo": "ba'r"]
 
         // When
-        session.request(url, method: .post, parameters: parameters, encoding: JSONEncoding.default).cURLDescription {
+        session.request(url, method: .post, parameters: parameters, encoder: JSONParameterEncoder.default).cURLDescription {
             components.value = cURLCommandComponents(from: $0)
             cURLDescription.value = $0
             expectation.complete()
@@ -1279,7 +1239,6 @@ struct RequestCURLDescriptionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func postRequestWithCookieCURLDescription() async {
         // Given
         let url = Endpoint.method(.post).url
@@ -1308,7 +1267,6 @@ struct RequestCURLDescriptionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func postRequestWithCookiesDisabledCURLDescriptionHasNoCookies() async {
         // Given
         let url = Endpoint.method(.post).url
@@ -1335,7 +1293,6 @@ struct RequestCURLDescriptionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func multipartFormDataRequestWithDuplicateHeadersCURLDescriptionHasOneContentTypeHeader() async {
         // Given
         let url = Endpoint.method(.post).url
@@ -1367,7 +1324,6 @@ struct RequestCURLDescriptionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestWithInvalidURLDebugDescription() async {
         // Given
         let urlString = "invalid_url"
@@ -1397,7 +1353,6 @@ struct RequestCURLDescriptionTestCase {
 @Suite(.storesInstances)
 struct RequestLifetimeTests {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestProvidesURLRequestWhenCreated() async {
         // Given
         let session = stored(Session.independent())
@@ -1417,7 +1372,6 @@ struct RequestLifetimeTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestProvidesTaskWhenCreated() async {
         // Given
         let session = stored(Session.independent())
@@ -1442,7 +1396,6 @@ struct RequestLifetimeTests {
 @Suite(.storesInstances)
 struct RequestInvalidURLTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataRequestWithFileURLThrowsError() async {
         // Given
         let session = stored(Session.independent())
@@ -1464,7 +1417,6 @@ struct RequestInvalidURLTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadRequestWithFileURLThrowsError() async {
         // Given
         let session = stored(Session.independent())
@@ -1486,7 +1438,6 @@ struct RequestInvalidURLTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamRequestWithFileURLThrowsError() async {
         // Given
         let session = stored(Session.independent())
@@ -1696,8 +1647,7 @@ struct RequestInstanceInterceptorTests {
     @Test
     func instanceEventMonitorIsCalled() async {
         // Given
-        let queue = DispatchQueue(label: "org.alamofire.\(#function)")
-        let monitor = InspectorEventMonitor(queue: queue)
+        let monitor = InspectorEventMonitor()
         let session = stored(Session.independent(eventMonitors: []))
 
         // When
@@ -1706,7 +1656,6 @@ struct RequestInstanceInterceptorTests {
             .eventMonitor(monitor)
             .serializingDecodable(TestResponse.self)
             .response
-        await monitor.pendingEvents()
 
         // Then
 
@@ -1726,9 +1675,8 @@ struct RequestInstanceInterceptorTests {
     @Test
     func multipleInstanceEventMonitorsAreCalledInAddedOrder() async {
         // Given
-        let queue = DispatchQueue(label: "org.alamofire.\(#function)")
-        let firstMonitor = InspectorEventMonitor(queue: queue)
-        let secondMonitor = InspectorEventMonitor(queue: queue)
+        let firstMonitor = InspectorEventMonitor()
+        let secondMonitor = InspectorEventMonitor()
         let session = stored(Session.independent(eventMonitors: []))
 
         // When
@@ -1738,7 +1686,6 @@ struct RequestInstanceInterceptorTests {
             .eventMonitor(secondMonitor)
             .serializingDecodable(TestResponse.self)
             .response
-        await firstMonitor.pendingEvents()
 
         // Then
 
@@ -1762,9 +1709,8 @@ struct RequestInstanceInterceptorTests {
     @Test
     func instanceAndSessionEventMonitorsAreCalledInCorrectOrder() async {
         // Given
-        let queue = DispatchQueue(label: "org.alamofire.\(#function)")
-        let sessionMonitor = InspectorEventMonitor(label: "session", queue: queue)
-        let instanceMonitor = InspectorEventMonitor(label: "instance", queue: queue)
+        let sessionMonitor = InspectorEventMonitor(label: "session")
+        let instanceMonitor = InspectorEventMonitor(label: "instance")
         let session = stored(Session.independent(eventMonitors: [sessionMonitor]))
 
         // When
@@ -1773,8 +1719,6 @@ struct RequestInstanceInterceptorTests {
             .eventMonitor(instanceMonitor)
             .serializingDecodable(TestResponse.self)
             .response
-        await sessionMonitor.pendingEvents()
-        await instanceMonitor.pendingEvents()
 
         // Then
 
@@ -1818,7 +1762,6 @@ struct RequestInstanceInterceptorTests {
 @Suite(.storesInstances)
 struct RequestCompressionTests {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatRequestsCanBeCompressed() async {
         // Given
         let session = stored(Session.independent())
@@ -1839,7 +1782,6 @@ struct RequestCompressionTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatDeflateCompressorThrowsErrorByDefaultWhenRequestAlreadyHasHeader() async {
         // Given
         let session = stored(Session.independent())
@@ -1862,7 +1804,6 @@ struct RequestCompressionTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatDeflateCompressorThrowsErrorWhenConfigured() async {
         // Given
         let session = stored(Session.independent())
@@ -1885,7 +1826,6 @@ struct RequestCompressionTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatDeflateCompressorReplacesHeaderWhenConfigured() async {
         // Given
         let session = stored(Session.independent())
@@ -1907,7 +1847,6 @@ struct RequestCompressionTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatDeflateCompressorSkipsCompressionWhenConfigured() async {
         // Given
         let session = stored(Session.independent())
@@ -1930,7 +1869,6 @@ struct RequestCompressionTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatDeflateCompressorDoesNotCompressDataWhenClosureReturnsFalse() async {
         // Given
         let session = stored(Session.independent())

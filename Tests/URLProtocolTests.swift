@@ -68,7 +68,7 @@ class ProxyURLProtocol: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest {
         if let headers = request.allHTTPHeaderFields {
             do {
-                return try URLEncoding.default.encode(request, with: headers)
+                return try URLEncodedFormParameterEncoder.default.encode(headers, into: request)
             } catch {
                 return request
             }
@@ -126,7 +126,7 @@ extension ProxyURLProtocol {
             proxy.client?.urlProtocol(proxy, didLoad: data)
         }
 
-        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: any Error?) {
             guard let proxy else { return }
 
             proxy.client?.urlProtocolDidFinishLoading(proxy)
@@ -143,7 +143,6 @@ struct URLProtocolTestCase {
     // MARK: Setup and Teardown
 
     /// Replaces `setUp()`.
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     init() {
         manager = {
             let configuration: URLSessionConfiguration = {
@@ -161,7 +160,6 @@ struct URLProtocolTestCase {
     // MARK: Tests
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func urlProtocolReceivesRequestHeadersAndSessionConfigurationHeaders() async {
         // Given
         let endpoint = Endpoint.responseHeaders.modifying(\.headers, to: ["Request-Header": "foobar"])

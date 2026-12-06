@@ -1,8 +1,8 @@
 # file options
 
 --symlinks ignore
---swiftversion 6.2
---language-mode 5
+--swiftversion 6.4
+--language-mode 6
 
 # format options
 

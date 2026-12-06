@@ -90,7 +90,7 @@ extension RetryResult {
         }
     }
 
-    var error: (any Error)? {
+    var error: any Error? {
         guard case let .doNotRetryWithError(error) = self else { return nil }
         return error
     }

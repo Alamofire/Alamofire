@@ -150,15 +150,9 @@ private func setRootCertificateAsLoneAnchorCertificateForTrust(_ trust: SecTrust
 // MARK: - SecTrust Extension
 
 extension SecTrust {
-    enum TrustError: Error { case invalid }
-
     /// Evaluates `self` and returns `true` if the evaluation succeeds with a value of `.unspecified` or `.proceed`.
     var isValid: Bool {
-        if #available(iOS 12, macOS 10.14, tvOS 12, watchOS 5, visionOS 1, *) {
-            Result { try af.evaluate() }.isSuccess
-        } else {
-            Result { try af.validate { _, _ in TrustError.invalid } }.isSuccess
-        }
+        Result { try af.evaluate() }.isSuccess
     }
 }
 
@@ -1490,17 +1484,7 @@ struct ServerTrustPolicyCertificatesInBundleTestCase {
 
         // Then
         // Expectation: 19 well-formed certificates in the test bundle plus 4 invalid certificates.
-        #if os(macOS)
-        // For some reason, macOS is allowing all certificates to be considered valid. Need to file a
-        // rdar demonstrating this behavior.
-        if #available(macOS 10.12, *) {
-            #expect(certificates.count == 19, "Expected 19 well-formed certificates")
-        } else {
-            #expect(certificates.count == 23, "Expected 23 well-formed certificates")
-        }
-        #else
         #expect(certificates.count == 19, "Expected 19 well-formed certificates")
-        #endif
     }
 }
 

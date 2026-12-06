@@ -35,7 +35,6 @@ import zlib
 ///         is a synchronous operation, so measuring the performance impact may be important to determine whether you
 ///         want to use a dedicated `requestQueue` in your `Session` instance. Finally, not all servers support request
 ///         compression, so test with all of your server configurations before deploying.
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 public struct DeflateRequestCompressor: Sendable, RequestInterceptor {
     /// Type that determines the action taken when the `URLRequest` already has a `Content-Encoding` header.
     public enum DuplicateHeaderBehavior: Sendable {
@@ -115,7 +114,6 @@ public struct DeflateRequestCompressor: Sendable, RequestInterceptor {
     }
 }
 
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 extension RequestInterceptor where Self == DeflateRequestCompressor {
     /// Create a `DeflateRequestCompressor` with default `duplicateHeaderBehavior` and `shouldCompressBodyData` values.
     public static var deflateCompressor: DeflateRequestCompressor {

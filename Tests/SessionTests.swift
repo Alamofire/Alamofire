@@ -246,7 +246,6 @@ struct SessionTestCase {
     // MARK: Tests - Initialization
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func initializerWithDefaultArguments() {
         // Given, When
         let session = stored(Session.independent())
@@ -258,7 +257,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func initializerWithSpecifiedArguments() {
         // Given
         let configuration = URLSessionConfiguration.default
@@ -277,7 +275,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionInitializerSucceedsWithDefaultArguments() {
         // Given
         let delegate = SessionDelegate()
@@ -297,7 +294,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionInitializerSucceedsWithSpecifiedArguments() {
         // Given
         let delegate = SessionDelegate()
@@ -324,7 +320,6 @@ struct SessionTestCase {
     // MARK: Tests - Parallel Root Queue
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionWorksCorrectlyWhenPassedAConcurrentRootQueue() async {
         // Given
         let queue = DispatchQueue(label: "ohNoAParallelQueue", attributes: .concurrent)
@@ -347,7 +342,6 @@ struct SessionTestCase {
     // MARK: Tests - Default HTTP Headers
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func defaultUserAgentHeader() {
         // Given, When
         let userAgent = HTTPHeaders.default["User-Agent"]
@@ -405,7 +399,6 @@ struct SessionTestCase {
     // MARK: Tests - Supported Accept-Encodings
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func defaultAcceptEncodingSupportsAppropriateEncodingsOnAppropriateSystems() async {
         // Given
         let session = stored(Session.independent())
@@ -445,7 +438,6 @@ struct SessionTestCase {
     // MARK: Tests - Start Requests Immediately
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func setStartRequestsImmediatelyToFalseAndResumeRequest() async {
         // Given
         let session = stored(Session.independent(startRequestsImmediately: false))
@@ -473,7 +465,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func setStartRequestsImmediatelyToFalseAndCancelledCallsResponseHandlers() async {
         // Given
         let session = stored(Session.independent(startRequestsImmediately: false))
@@ -504,7 +495,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func setStartRequestsImmediatelyToFalseAndResumeThenCancelRequestHasCorrectOutput() async {
         // Given
         let taskCompleted = Completion("task should complete")
@@ -543,7 +533,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func setStartRequestsImmediatelyToFalseAndCancelThenResumeRequestDoesntCreateTaskAndStaysCancelled() async {
         // Given
         let session = stored(Session.independent(startRequestsImmediately: false))
@@ -577,17 +566,12 @@ struct SessionTestCase {
     // MARK: Tests - Deinitialization
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func releasingManagerWithPendingRequestDeinitializesSuccessfully() async {
         // Given
         let requestCount = 100
         let requestDidFinish = Completion("Request created", expectedCount: requestCount)
         var session: Session? = Session.independent(startRequestsImmediately: false, requestSetup: .eager)
-        #if compiler(>=6.2.3) // Started emitting a diagnostic in 6.2.2, so lets conditionally use it.
         weak let weakSession = session
-        #else
-        weak var weakSession = session
-        #endif
 
         // When
         let requests = (0..<requestCount).map { _ in
@@ -599,20 +583,15 @@ struct SessionTestCase {
 
         // Then
         for request in requests {
-            if #available(macOS 13, iOS 16, tvOS 16, watchOS 9, *) {
-                // On 2022 OS versions and later, URLSessionTasks are completed even if not resumed before invalidating a session.
-                let state = request?.task?.state
-                #expect([.canceling, .completed].contains(state), "task state isn't canceling or completed, it's \(String(describing: state))")
-            } else {
-                #expect(request?.task?.state == .suspended)
-            }
+            // URLSessionTasks are completed even if not resumed before invalidating a session.
+            let state = request?.task?.state
+            #expect([.canceling, .completed].contains(state), "task state isn't canceling or completed, it's \(String(describing: state))")
         }
         #expect(session == nil, "session should be nil")
         #expect(weakSession == nil, "weak session should be nil")
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func releasingManagerWithPendingCanceledRequestDeinitializesSuccessfully() {
         // Given
         var session: Session? = Session.independent(startRequestsImmediately: false)
@@ -630,7 +609,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func invalidatingSessionDoesNotFinishCompletedCancelledRequestAgain() async {
         // Given
         let session = stored(Session.independent())
@@ -653,7 +631,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func cancelledRequestIsCompleteButNotFinishedAfterItsResponse() async {
         // Given
         let session = stored(Session.independent())
@@ -675,7 +652,6 @@ struct SessionTestCase {
     // MARK: Tests - Bad Requests
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataRequestWithInvalidURLStringThrowsResponseHandlerError() async {
         // Given
         let session = stored(Session.independent())
@@ -702,7 +678,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadRequestWithInvalidURLStringThrowsResponseHandlerError() async {
         // Given
         let session = stored(Session.independent())
@@ -730,7 +705,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadDataRequestWithInvalidURLStringThrowsResponseHandlerError() async {
         // Given
         let session = stored(Session.independent())
@@ -757,7 +731,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadFileRequestWithInvalidURLStringThrowsResponseHandlerError() async {
         // Given
         let session = stored(Session.independent())
@@ -783,37 +756,9 @@ struct SessionTestCase {
         #expect(response.error?.urlConvertible as? String == url)
     }
 
-    @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
-    func uploadStreamRequestWithInvalidURLStringThrowsResponseHandlerError() async {
-        // Given
-        let session = stored(Session.independent())
-        let url = ""
-        let expectation = Completion("Upload should fail with error")
-
-        let response = Capture<DataResponse<Data?, AFError>?>()
-
-        // When
-        session.upload(InputStream(data: Data()), to: url).response { resp in
-            response.value = resp
-            expectation.complete()
-        }
-
-        await expectation.wait()
-
-        // Then
-        #expect(response.request == nil)
-        #expect(response.response == nil)
-        #expect(response.data == nil)
-        #expect(response.error != nil)
-        #expect(response.error?.isInvalidURLError == true)
-        #expect(response.error?.urlConvertible as? String == url)
-    }
-
     // MARK: Tests - Request Adapter
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionCallsRequestAdaptersWhenCreatingDataRequest() async {
         // Given
         let endpoint = Endpoint()
@@ -846,7 +791,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionCallsRequestAdaptersWhenCreatingDownloadRequest() async {
         // Given
         let endpoint = Endpoint()
@@ -879,7 +823,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionCallsRequestAdaptersWhenCreatingUploadRequestWithData() async {
         // Given
         let data = Data("data".utf8)
@@ -913,7 +856,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionCallsRequestAdaptersWhenCreatingUploadRequestWithFile() async {
         // Given
         let fileURL = URL(fileURLWithPath: "/path/to/some/file.txt")
@@ -947,41 +889,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
-    func sessionCallsRequestAdaptersWhenCreatingUploadRequestWithInputStream() async {
-        // Given
-        let inputStream = InputStream(data: Data("data".utf8))
-        let endpoint = Endpoint.method(.post)
-
-        let methodAdapter = HTTPMethodAdapter(method: .get)
-        let headerAdapter = HeaderAdapter()
-        let monitor = ClosureEventMonitor()
-
-        let session = stored(Session.independent(startRequestsImmediately: false, requestSetup: .eager, interceptor: methodAdapter, eventMonitors: [monitor]))
-
-        // When
-        let expectation1 = Completion("Request 1 created")
-        monitor.requestDidCreateTask = { _, _ in expectation1.complete() }
-
-        let request1 = session.upload(inputStream, to: endpoint)
-        await expectation1.wait()
-
-        let expectation2 = Completion("Request 2 created")
-        monitor.requestDidCreateTask = { _, _ in expectation2.complete() }
-
-        let request2 = session.upload(inputStream, to: endpoint, interceptor: headerAdapter)
-        await expectation2.wait()
-
-        // Then
-        #expect(request1.task?.originalRequest?.httpMethod == methodAdapter.method.rawValue)
-        #expect(request2.task?.originalRequest?.httpMethod == methodAdapter.method.rawValue)
-        #expect(request2.task?.originalRequest?.allHTTPHeaderFields?.count == 1)
-        #expect(methodAdapter.adaptedCount.value == 2)
-        #expect(headerAdapter.adaptedCount.value == 1)
-    }
-
-    @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionReturnsRequestAdaptationErrorWhenRequestAdapterThrowsError() async {
         // Given
         let endpoint = Endpoint()
@@ -1017,7 +924,6 @@ struct SessionTestCase {
     // MARK: Tests - Request Retrier
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionCallsRequestRetrierWhenRequestInitiallyEncountersAdaptError() async {
         // Given
         let handler = RequestHandler(adaptedCount: 1, throwsErrorOnSecondAdapt: true, shouldApplyAuthorizationHeader: true)
@@ -1053,7 +959,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionCallsRequestRetrierWhenDownloadInitiallyEncountersAdaptError() async {
         // Given
         let handler = RequestHandler(adaptedCount: 1, throwsErrorOnSecondAdapt: true, shouldApplyAuthorizationHeader: true)
@@ -1094,7 +999,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionCallsRequestRetrierWhenUploadInitiallyEncountersAdaptError() async {
         // Given
         let handler = UploadHandler()
@@ -1131,7 +1035,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionCallsRequestRetrierWhenRequestEncountersError() async {
         // Given
         let handler = RequestHandler()
@@ -1168,7 +1071,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionCallsSessionRetrierTheRequestRetrierWhenRequestEncountersError() async {
         // Given
         let sessionHandler = RequestHandler()
@@ -1210,7 +1112,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionCallsAdapterWhenRequestIsRetried() async {
         // Given
         let handler = RequestHandler(shouldApplyAuthorizationHeader: true)
@@ -1247,7 +1148,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionReturnsRequestAdaptationErrorWhenRequestIsRetried() async {
         // Given
         let handler = RequestHandler(throwsErrorOnSecondAdapt: true)
@@ -1286,7 +1186,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionRetriesRequestWithDelayWhenRetryResultContainsDelay() async {
         // Given
         let handler = RequestHandler(throwsErrorOnSecondAdapt: true, retryDelay: 0.01)
@@ -1325,7 +1224,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionReturnsRequestRetryErrorWhenRequestRetrierThrowsError() async {
         // Given
         let handler = RequestHandler(throwsErrorOnRetry: true)
@@ -1371,7 +1269,6 @@ struct SessionTestCase {
     // MARK: Tests - Response Serializer Retry
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionCallsRequestRetrierWhenResponseSerializerThrowsError() async {
         // Given
         let handler = RequestHandler(shouldRetry: false)
@@ -1410,7 +1307,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionCallsRequestRetrierForAllResponseSerializersThatThrowError() async {
         // Given
         let handler = RequestHandler(throwsErrorOnRetry: true)
@@ -1469,7 +1365,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionRetriesRequestImmediatelyWhenResponseSerializerRequestsRetry() async {
         // Given
         let handler = RequestHandler()
@@ -1521,7 +1416,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionCallsResponseSerializerCompletionsWhenAdapterThrowsErrorDuringRetry() async {
         // Four retries should occur given this scenario:
         // 1) Retrier is called from first response serializer failure (trips retry)
@@ -1580,7 +1474,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionCallsResponseSerializerCompletionsWhenAdapterThrowsErrorDuringRetryForDownloads() async {
         // Four retries should occur given this scenario:
         // 1) Retrier is called from first response serializer failure (trips retry)
@@ -1641,7 +1534,6 @@ struct SessionTestCase {
     // MARK: Tests - Session Invalidation
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionIsInvalidatedAndAllRequestsCompleteWhenSessionIsDeinitialized() async {
         // Given
         let invalidationExpectation = Completion("sessionDidBecomeInvalidWithError should be called")
@@ -1669,7 +1561,6 @@ struct SessionTestCase {
     // MARK: Tests - Request Cancellation
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionOnlyCallsResponseSerializerCompletionWhenCancellingInsideCompletion() async {
         // Given
         let handler = RequestHandler()
@@ -1714,7 +1605,6 @@ struct SessionTestCase {
     // MARK: Tests - Request State
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionSetsRequestStateWhenStartRequestsImmediatelyIsTrue() async {
         // Given
         let session = stored(Session.independent())
@@ -1738,7 +1628,6 @@ struct SessionTestCase {
     // MARK: Invalid Requests
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func getRequestsWithBodyDataAreConsideredInvalid() async {
         // Given
         let session = stored(Session.independent())
@@ -1761,7 +1650,6 @@ struct SessionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func adaptedGETRequestsWithBodyDataAreConsideredInvalid() async {
         // Given
         struct InvalidAdapter: RequestInterceptor {
@@ -1798,7 +1686,6 @@ struct SessionTestCase {
 @Suite(.storesInstances)
 struct SessionMassActionTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestsCanHaveMassActionsPerformed() async {
         // Given
         let count = 10
@@ -1826,7 +1713,6 @@ struct SessionMassActionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func automaticallyResumedRequestsCanBeMassCancelled() async {
         // Given
         let count = 100
@@ -1872,7 +1758,6 @@ struct SessionMassActionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func lazyAutomaticallyResumedRequestsCanBeMassCancelled() async {
         // Given
         let count = 100
@@ -1918,7 +1803,6 @@ struct SessionMassActionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func instanceAutomaticallyResumedRequestsCanBeMassCancelled() async {
         // Given
         let count = 100
@@ -1964,7 +1848,6 @@ struct SessionMassActionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func manuallyResumedRequestsCanBeMassCancelled() async {
         // Given
         let count = 100
@@ -2007,7 +1890,6 @@ struct SessionMassActionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func lazyManuallyResumedRequestsCanBeMassCancelled() async {
         // Given
         let count = 100
@@ -2051,7 +1933,6 @@ struct SessionMassActionTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func retriedRequestsCanBeMassCancelled() async {
         // Given
         final class OnceRetrier: RequestInterceptor {
@@ -2073,8 +1954,7 @@ struct SessionMassActionTestCase {
             }
         }
 
-        let queue = DispatchQueue(label: "com.alamofire.testQueue")
-        let monitor = ClosureEventMonitor(queue: queue)
+        let monitor = ClosureEventMonitor()
         let session = stored(Session.independent(interceptor: OnceRetrier(), eventMonitors: [monitor]))
         let request = Endpoint.status(401)
         let completion = Completion("all requests should finish")
@@ -2123,20 +2003,17 @@ struct SessionConfigurationHeadersTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func defaultConfigurationHeadersAreSentWithRequest() async {
         // Given, When, Then
         await executeAuthorizationHeaderTest(for: .default)
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func ephemeralConfigurationHeadersAreSentWithRequest() async {
         // Given, When, Then
         await executeAuthorizationHeaderTest(for: .ephemeral)
     }
 
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     private func executeAuthorizationHeaderTest(for type: ConfigurationType) async {
         // Given
         let session: Session = {

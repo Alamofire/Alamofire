@@ -32,7 +32,6 @@ import Testing
 @Suite(.storesInstances)
 struct DataRequestCombineTests {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataRequestCanBePublished() async {
         // Given
         let session = stored(Session.independent())
@@ -55,7 +54,6 @@ struct DataRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func nonAutomaticDataRequestCanBePublished() async {
         // Given
         let responseReceived = Completion("response should be received")
@@ -78,7 +76,6 @@ struct DataRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataRequestCanPublishData() async {
         // Given
         let responseReceived = Completion("response should be received")
@@ -101,7 +98,6 @@ struct DataRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataRequestCanPublishString() async {
         // Given
         let responseReceived = Completion("response should be received")
@@ -124,7 +120,6 @@ struct DataRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataRequestCanBePublishedUnserialized() async {
         // Given
         let session = stored(Session.independent())
@@ -147,7 +142,6 @@ struct DataRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataRequestCanBePublishedWithMultipleHandlers() async {
         // Given
         let session = stored(Session.independent())
@@ -174,7 +168,6 @@ struct DataRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataRequestCanPublishResult() async {
         // Given
         let session = stored(Session.independent())
@@ -198,7 +191,6 @@ struct DataRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataRequestCanPublishValue() async {
         // Given
         let session = stored(Session.independent())
@@ -222,7 +214,6 @@ struct DataRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataRequestCanPublishValueWithFailure() async {
         // Given
         let session = stored(Session.independent())
@@ -253,7 +244,6 @@ struct DataRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func publishedDataRequestIsNotResumedUnlessSubscribed() async {
         // Given
         let session = stored(Session.independent())
@@ -283,7 +273,6 @@ struct DataRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataRequestCanSubscribedFromNonMainQueueButPublishedOnMainQueue() async {
         // Given
         let session = stored(Session.independent())
@@ -314,7 +303,6 @@ struct DataRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataRequestPublishedOnSeparateQueueIsReceivedOnThatQueue() async {
         // Given
         let session = stored(Session.independent())
@@ -345,7 +333,6 @@ struct DataRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataRequestPublishedOnSeparateQueueCanBeReceivedOntoMainQueue() async {
         // Given
         let session = stored(Session.independent())
@@ -375,35 +362,7 @@ struct DataRequestCombineTests {
         #expect(receivedOnMain.value)
     }
 
-    @Test(.enabled(if: combineCancellationEmitsValue,
-                   "Skip on 2020 OS versions, as Combine cancellation no longer emits a value."))
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
-    func publishedDataRequestCanBeCancelledAutomatically() async {
-        // Given
-        let session = stored(Session.independent())
-        let responseReceived = Completion("response should be received")
-        let completionReceived = Completion("stream should complete")
-        let response = Capture<DataResponse<TestResponse, AFError>?>()
-
-        // When
-        let request = session.request(.default)
-        var token: AnyCancellable? = request
-            .publishDecodable(type: TestResponse.self)
-            .sink(receiveCompletion: { _ in completionReceived.complete() },
-                  receiveValue: { response.value = $0; responseReceived.complete() })
-        token = nil
-
-        await wait(for: [responseReceived, completionReceived])
-
-        // Then
-        #expect(response.result?.isFailure == true)
-        #expect(response.error?.isExplicitlyCancelledError == true, "error is not explicitly cancelled but \(response.error?.localizedDescription ?? "None")")
-        #expect(request.isCancelled)
-        #expect(token == nil)
-    }
-
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func publishedDataRequestCanBeCancelledManually() async {
         // Given
         let session = stored(Session.independent())
@@ -430,7 +389,6 @@ struct DataRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func multipleDataRequestPublishersCanBeCombined() async {
         // Given
         let session = stored(Session.independent())
@@ -462,7 +420,6 @@ struct DataRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func multipleDataRequestPublishersCanBeChained() async {
         // Given
         let session = stored(Session.independent())
@@ -502,7 +459,6 @@ struct DataRequestCombineTests {
 @Suite(.storesInstances)
 struct DataStreamRequestCombineTests {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamRequestCanBePublished() async {
         // Given
         let session = stored(Session.independent())
@@ -532,7 +488,6 @@ struct DataStreamRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func nonAutomaticDataStreamRequestCanBePublished() async {
         // Given
         let responseReceived = Completion("response should be received")
@@ -562,7 +517,6 @@ struct DataStreamRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamRequestCanPublishData() async {
         // Given
         let session = stored(Session.independent())
@@ -592,7 +546,6 @@ struct DataStreamRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamRequestCanPublishString() async {
         // Given
         let session = stored(Session.independent())
@@ -622,7 +575,6 @@ struct DataStreamRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamRequestCanBePublishedWithMultipleHandlers() async {
         // Given
         // Require manual start so both serializers can be added before the stream starts. Subscribing starts it.
@@ -664,7 +616,6 @@ struct DataStreamRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamRequestCanPublishResult() async {
         // Given
         let session = stored(Session.independent())
@@ -691,7 +642,6 @@ struct DataStreamRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamRequestCanPublishResultWithResponseFailure() async {
         // Given
         let session = stored(Session.independent())
@@ -719,7 +669,6 @@ struct DataStreamRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamRequestCanPublishValue() async {
         // Given
         let session = stored(Session.independent())
@@ -746,7 +695,6 @@ struct DataStreamRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamRequestCanPublishValueWithFailure() async {
         // Given
         let session = stored(Session.independent())
@@ -777,7 +725,6 @@ struct DataStreamRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func publishedDataStreamRequestIsNotResumedUnlessSubscribed() async {
         // Given
         let session = stored(Session.independent())
@@ -814,7 +761,6 @@ struct DataStreamRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamRequestCanSubscribedFromNonMainQueueButPublishedOnMainQueue() async {
         // Given
         let session = stored(Session.independent())
@@ -849,7 +795,6 @@ struct DataStreamRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamRequestPublishedOnSeparateQueueIsReceivedOnThatQueue() async {
         // Given
         let session = stored(Session.independent())
@@ -884,7 +829,6 @@ struct DataStreamRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamRequestPublishedOnSeparateQueueCanBeReceivedOntoMainQueue() async {
         // Given
         let session = stored(Session.independent())
@@ -918,35 +862,7 @@ struct DataStreamRequestCombineTests {
         #expect(receivedOnMain.value)
     }
 
-    @Test(.enabled(if: combineCancellationEmitsValue,
-                   "Skip on 2020 OS versions, as Combine cancellation no longer emits a value."))
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
-    func publishedDataStreamRequestCanBeCancelledAutomatically() async {
-        // Given
-        let session = stored(Session.independent())
-        let responseReceived = Completion("response should be received")
-        let completionReceived = Completion("stream should complete")
-        let error = Capture<AFError?>()
-
-        // When
-        let request = session.streamRequest(.default)
-        var token: AnyCancellable? = request
-            .publishDecodable(type: TestResponse.self)
-            .sink(receiveCompletion: { _ in completionReceived.complete() },
-                  receiveValue: { error.value = $0.completion?.error; responseReceived.complete() })
-        token = nil
-
-        await wait(for: [responseReceived, completionReceived])
-
-        // Then
-        #expect(error.value != nil)
-        #expect(error.isExplicitlyCancelledError == true, "error is not explicitly cancelled but \(error.localizedDescription ?? "None")")
-        #expect(request.isCancelled)
-        #expect(token == nil)
-    }
-
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func publishedDataStreamRequestCanBeCancelledManually() async {
         // Given
         let session = stored(Session.independent())
@@ -973,7 +889,6 @@ struct DataStreamRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func multipleDataStreamPublishersCanBeCombined() async {
         // Given
         let session = stored(Session.independent())
@@ -1006,7 +921,6 @@ struct DataStreamRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func multipleDataStreamRequestPublishersCanBeChained() async {
         // Given
         let session = stored(Session.independent())
@@ -1041,7 +955,6 @@ struct DataStreamRequestCombineTests {
 @Suite(.storesInstances)
 struct DownloadRequestCombineTests {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadRequestCanBePublished() async {
         // Given
         let session = stored(Session.independent())
@@ -1064,7 +977,6 @@ struct DownloadRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func nonAutomaticDownloadRequestCanBePublished() async {
         // Given
         let responseReceived = Completion("response should be received")
@@ -1087,7 +999,6 @@ struct DownloadRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadRequestCanPublishData() async {
         // Given
         let session = stored(Session.independent())
@@ -1110,7 +1021,6 @@ struct DownloadRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadRequestCanPublishString() async {
         // Given
         let session = stored(Session.independent())
@@ -1133,7 +1043,6 @@ struct DownloadRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadRequestCanPublishUnserialized() async {
         // Given
         let session = stored(Session.independent())
@@ -1156,7 +1065,6 @@ struct DownloadRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadRequestCanPublishURL() async {
         // Given
         let session = stored(Session.independent())
@@ -1179,7 +1087,6 @@ struct DownloadRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadRequestCanPublishWithMultipleHandlers() async {
         // Given
         let session = stored(Session.independent())
@@ -1206,7 +1113,6 @@ struct DownloadRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadRequestCanPublishResult() async {
         // Given
         let session = stored(Session.independent())
@@ -1230,7 +1136,6 @@ struct DownloadRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadRequestCanPublishValueWithFailure() async {
         // Given
         let session = stored(Session.independent())
@@ -1261,7 +1166,6 @@ struct DownloadRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func publishedDownloadRequestIsNotResumedUnlessSubscribed() async {
         // Given
         let responseReceived = Completion("response should be received")
@@ -1291,7 +1195,6 @@ struct DownloadRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadRequestCanSubscribedFromNonMainQueueButPublishedOnMainQueue() async {
         // Given
         let session = stored(Session.independent())
@@ -1322,7 +1225,6 @@ struct DownloadRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadRequestPublishedOnSeparateQueueIsReceivedOnThatQueue() async {
         // Given
         let session = stored(Session.independent())
@@ -1353,7 +1255,6 @@ struct DownloadRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadRequestPublishedOnSeparateQueueCanBeReceivedOntoMainQueue() async {
         // Given
         let session = stored(Session.independent())
@@ -1383,35 +1284,7 @@ struct DownloadRequestCombineTests {
         #expect(receivedOnMain.value)
     }
 
-    @Test(.enabled(if: combineCancellationEmitsValue,
-                   "Skip on 2020 OS versions, as Combine cancellation no longer emits a value."))
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
-    func publishedDownloadRequestCanBeCancelledAutomatically() async {
-        // Given
-        let session = stored(Session.independent())
-        let responseReceived = Completion("response should be received")
-        let completionReceived = Completion("stream should complete")
-        let response = Capture<DownloadResponse<TestResponse, AFError>?>()
-
-        // When
-        let request = session.download(.default)
-        var token: AnyCancellable? = request
-            .publishDecodable(type: TestResponse.self)
-            .sink(receiveCompletion: { _ in completionReceived.complete() },
-                  receiveValue: { response.value = $0; responseReceived.complete() })
-        token = nil
-
-        await wait(for: [responseReceived, completionReceived])
-
-        // Then
-        #expect(response.result?.isFailure == true)
-        #expect(response.error?.isExplicitlyCancelledError == true, "error is not explicitly cancelled but \(response.error?.localizedDescription ?? "None")")
-        #expect(request.isCancelled)
-        #expect(token == nil)
-    }
-
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func publishedDownloadRequestCanBeCancelledManually() async {
         // Given
         let session = stored(Session.independent())
@@ -1438,7 +1311,6 @@ struct DownloadRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func multipleDownloadRequestPublishersCanBeCombined() async {
         // Given
         let session = stored(Session.independent())
@@ -1470,7 +1342,6 @@ struct DownloadRequestCombineTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func multipleDownloadRequestPublishersCanBeChained() async {
         // Given
         let session = stored(Session.independent())
@@ -1507,16 +1378,8 @@ struct DownloadRequestCombineTests {
 
 /// Keeps the cancellable `toStore` returns alive until the end of the current test, the Swift Testing counterpart of
 /// `CombineTestCase.store(_:)`. Requires the `.storesInstances` trait on the test or its suite.
-@available(macOS 10.15, iOS 13, watchOS 6, tvOS 13, *)
 func store(_ toStore: () -> AnyCancellable) {
     stored(toStore())
 }
-
-/// Whether cancelling a Combine subscription still emits a value, which stopped with the 2020 OS versions.
-let combineCancellationEmitsValue: Bool = if #available(macOS 11, iOS 14, watchOS 7, tvOS 14, *) {
-        false
-    } else {
-        true
-    }
 
 #endif

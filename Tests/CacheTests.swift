@@ -68,7 +68,6 @@ final class CacheTestCase {
     // MARK: - Setup and Teardown
 
     /// Sets up a new `URLCache` and `Session` for each test and primes the cache, replacing `setUp()`.
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     init() async {
         urlCache = {
             let capacity = 50 * 1024 * 1024 // MBs
@@ -110,7 +109,6 @@ final class CacheTestCase {
     /// - Note: This implementation waits for all the requests to complete. This ensures the cache contains responses
     ///         for all requests, properly aged from Firewalk. This allows the tests to distinguish whether the
     ///         subsequent responses come from the cache or the network based on the timestamp of the response.
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     private static func primeCachedResponses(using manager: Session,
                                              testID: String) async -> ([CacheControl: URLRequest], [CacheControl: String]) {
         let allRequestsFinished = Completion("all cache priming requests should finish",
@@ -182,7 +180,6 @@ final class CacheTestCase {
 
     // MARK: - Test Execution and Verification
 
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     private func executeTest(cachePolicy: URLRequest.CachePolicy,
                              cacheControl: CacheControl,
                              shouldReturnCachedResponse: Bool) async {
@@ -222,7 +219,6 @@ final class CacheTestCase {
     // MARK: - Tests
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func urlCacheContainsCachedResponsesForAllRequests() {
         // Given
         let publicRequest = requests[.publicControl]!
@@ -250,7 +246,6 @@ final class CacheTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func defaultCachePolicy() async {
         let cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy
 
@@ -263,7 +258,6 @@ final class CacheTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func ignoreLocalCacheDataPolicy() async {
         let cachePolicy: URLRequest.CachePolicy = .reloadIgnoringLocalCacheData
 
@@ -276,7 +270,6 @@ final class CacheTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func useLocalCacheDataIfExistsOtherwiseLoadFromNetworkPolicy() async {
         let cachePolicy: URLRequest.CachePolicy = .returnCacheDataElseLoad
 
@@ -289,7 +282,6 @@ final class CacheTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func useLocalCacheDataAndDontLoadFromNetworkPolicy() async {
         let cachePolicy: URLRequest.CachePolicy = .returnCacheDataDontLoad
 

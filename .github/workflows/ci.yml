@@ -46,24 +46,6 @@ jobs:
           - xcode: "Xcode_27.0"
             runsOn: xcode-27
             name: "macOS 27, Xcode 27.0, Swift 6.4.0"
-          - xcode: "Xcode_26.6"
-            runsOn: macos-26
-            name: "macOS 26, Xcode 26.6, Swift 6.3.3"
-          - xcode: "Xcode_26.4"
-            runsOn: macos-26
-            name: "macOS 26, Xcode 26.4, Swift 6.3.0"
-          - xcode: "Xcode_26.3"
-            runsOn: macos-26
-            name: "macOS 26, Xcode 26.3, Swift 6.2.4"
-          - xcode: "Xcode_26.2"
-            runsOn: macos-26
-            name: "macOS 26, Xcode 26.2, Swift 6.2.3"
-          - xcode: "Xcode_26.1"
-            runsOn: macos-26
-            name: "macOS 26, Xcode 26.1, Swift 6.2.1"
-          - xcode: "Xcode_26.0"
-            runsOn: macos-26
-            name: "macOS 26, Xcode 26.0, Swift 6.2.0"
     steps:
       - uses: actions/checkout@v7
       # Installs mise and the tools in mise.toml. The test tasks start Firewalk themselves.
@@ -109,24 +91,6 @@ jobs:
           - xcode: "Xcode_27.0"
             name: "Catalyst 27.0"
             runsOn: xcode-27
-          - xcode: "Xcode_26.6"
-            name: "Catalyst 26.6"
-            runsOn: macos-26
-          - xcode: "Xcode_26.4"
-            name: "Catalyst 26.4"
-            runsOn: macos-26
-          - xcode: "Xcode_26.3"
-            name: "Catalyst 26.3"
-            runsOn: macos-26
-          - xcode: "Xcode_26.2"
-            name: "Catalyst 26.2"
-            runsOn: macos-26
-          - xcode: "Xcode_26.1"
-            name: "Catalyst 26.1"
-            runsOn: macos-26
-          - xcode: "Xcode_26.0"
-            name: "Catalyst 26.0"
-            runsOn: macos-26
     steps:
       - uses: actions/checkout@v7
       # Installs mise and the tools in mise.toml. The test tasks start Firewalk themselves.
@@ -178,36 +142,6 @@ jobs:
             name: "iOS 27.0"
             xcode: "Xcode_27.0"
             runsOn: self-xcode270
-          - os: "26.5"
-            device: "iPhone 17 Pro"
-            name: "iOS 26.5"
-            xcode: "Xcode_26.6"
-            runsOn: macos-26
-          - os: "26.4.1"
-            device: "iPhone 17 Pro"
-            name: "iOS 26.4.1"
-            xcode: "Xcode_26.4"
-            runsOn: macos-26
-          - os: "26.3.1"
-            device: "iPhone 17 Pro"
-            name: "iOS 26.3.1"
-            xcode: "Xcode_26.3"
-            runsOn: self-xcode263
-          - os: "26.2"
-            device: "iPhone 17 Pro"
-            name: "iOS 26.2"
-            xcode: "Xcode_26.2"
-            runsOn: macos-26
-          - os: "26.1"
-            device: "iPhone 17 Pro"
-            name: "iOS 26.1"
-            xcode: "Xcode_26.1"
-            runsOn: self-xcode261
-          - os: "26.0.1"
-            device: "iPhone 17 Pro"
-            name: "iOS 26.0"
-            xcode: "Xcode_26.1"
-            runsOn: self-xcode260
     steps:
       - uses: actions/checkout@v7
       # Installs mise and the tools in mise.toml. The test tasks start Firewalk themselves.
@@ -259,31 +193,6 @@ jobs:
             name: "tvOS 27.0"
             xcode: "Xcode_27.0"
             runsOn: self-xcode270
-          - os: "26.5"
-            device: "Apple TV"
-            name: "tvOS 26.5"
-            xcode: "Xcode_26.6"
-            runsOn: macos-26
-          - os: "26.4"
-            device: "Apple TV"
-            name: "tvOS 26.4"
-            xcode: "Xcode_26.4"
-            runsOn: macos-26
-          - os: "26.2"
-            device: "Apple TV"
-            name: "tvOS 26.2"
-            xcode: "Xcode_26.2"
-            runsOn: macos-26
-          - os: "26.1"
-            device: "Apple TV"
-            name: "tvOS 26.1"
-            xcode: "Xcode_26.1"
-            runsOn: self-xcode261
-          - os: "26.0"
-            device: "Apple TV"
-            name: "tvOS 26.0"
-            xcode: "Xcode_26.0"
-            runsOn: self-xcode260
     steps:
       - uses: actions/checkout@v7
       # Installs mise and the tools in mise.toml. The test tasks start Firewalk themselves.
@@ -335,31 +244,6 @@ jobs:
             name: "visionOS 27.0"
             xcode: "Xcode_27.0"
             runsOn: self-xcode270
-          - os: "26.5"
-            device: "Apple Vision Pro"
-            name: "visionOS 26.5"
-            xcode: "Xcode_26.6"
-            runsOn: self-xcode266
-          - os: "26.4"
-            device: "Apple Vision Pro"
-            name: "visionOS 26.4"
-            xcode: "Xcode_26.4"
-            runsOn: self-xcode264
-          - os: "26.2"
-            device: "Apple Vision Pro"
-            name: "visionOS 26.2"
-            xcode: "Xcode_26.2"
-            runsOn: self-xcode262
-          - os: "26.1"
-            device: "Apple Vision Pro"
-            name: "visionOS 26.1"
-            xcode: "Xcode_26.1"
-            runsOn: self-xcode261
-          - os: "26.0"
-            device: "Apple Vision Pro"
-            name: "visionOS 26.0"
-            xcode: "Xcode_26.0"
-            runsOn: self-xcode260
     steps:
       - uses: actions/checkout@v7
       # Installs mise and the tools in mise.toml. The test tasks start Firewalk themselves.
@@ -411,31 +295,6 @@ jobs:
             name: "watchOS 27.0"
             xcode: "Xcode_27.0"
             runsOn: self-xcode270
-          - os: "26.5"
-            device: "Apple Watch Series 11 (46mm)"
-            name: "watchOS 26.5"
-            xcode: "Xcode_26.6"
-            runsOn: macos-26
-          - os: "26.4"
-            device: "Apple Watch Series 11 (46mm)"
-            name: "watchOS 26.4"
-            xcode: "Xcode_26.4"
-            runsOn: macos-26
-          - os: "26.2"
-            device: "Apple Watch Series 11 (46mm)"
-            name: "watchOS 26.2"
-            xcode: "Xcode_26.2"
-            runsOn: macos-26
-          - os: "26.1"
-            device: "Apple Watch Series 11 (46mm)"
-            name: "watchOS 26.1"
-            xcode: "Xcode_26.1"
-            runsOn: self-xcode261
-          - os: "26.0"
-            device: "Apple Watch Series 11 (46mm)"
-            name: "watchOS 26.0"
-            xcode: "Xcode_26.0"
-            runsOn: self-xcode260
     steps:
       - uses: actions/checkout@v7
       # Installs mise and the tools in mise.toml. The test tasks start Firewalk themselves.
@@ -479,24 +338,6 @@ jobs:
           - xcode: "Xcode_27.0"
             runsOn: xcode-27
             name: "macOS 27, SPM 6.4.0 Test"
-          - xcode: "Xcode_26.6"
-            runsOn: macos-26
-            name: "macOS 26, SPM 6.3.3 Test"
-          - xcode: "Xcode_26.4"
-            runsOn: macos-26
-            name: "macOS 26, SPM 6.3.0 Test"
-          - xcode: "Xcode_26.3"
-            runsOn: macos-26
-            name: "macOS 26, SPM 6.2.4 Test"
-          - xcode: "Xcode_26.2"
-            runsOn: macos-26
-            name: "macOS 26, SPM 6.2.3 Test"
-          - xcode: "Xcode_26.1"
-            runsOn: macos-26
-            name: "macOS 26, SPM 6.2.1 Test"
-          - xcode: "Xcode_26.0"
-            runsOn: macos-26
-            name: "macOS 26, SPM 6.2.0 Test"
     steps:
       - uses: actions/checkout@v7
       # Installs mise and the tools in mise.toml. The test tasks start Firewalk themselves.
@@ -510,10 +351,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - image: swift:6.3-bookworm
-          - image: swift:6.3-jammy
-          - image: swift:6.3-noble
-          - image: swift:6.3-rhel-ubi9
           - image: swift:6.4-bookworm
           - image: swift:6.4-jammy
           - image: swift:6.4-noble
@@ -550,15 +387,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # - branch: swift-6.4-release
-          #   tag: 6.4-RELEASE
-          #   name: Windows Swift 6.4
-          - branch: swift-6.3-release
-            tag: 6.3-RELEASE
-            name: Windows Swift 6.3
-          - branch: swift-6.2-release
-            tag: 6.2-RELEASE
-            name: Windows Swift 6.2
+          - branch: swift-6.4-release
+            tag: 6.4-RELEASE
+            name: Windows Swift 6.4
     steps:
       - name: Setup
         uses: compnerd/gha-setup-swift@main

@@ -6,7 +6,7 @@
 #   DEVICE  Simulator name, such as "iPhone 18 Pro". Defaults to the first matching device on OS.
 #   XCODE   Xcode to use, such as Xcode_27.2 for /Applications/Xcode_27.2.app. Defaults to the selected Xcode.
 #   RESULT  Result bundle path. Defaults to .build/results/<platform>.xcresult.
-#   ARGS    Extra arguments for xcodebuild or swift test, such as -only-testing:"Alamofire iOS Tests/RequestTests".
+#   ARGS    Extra arguments for xcodebuild or swift test, such as -only-testing:AlamofireTests/RequestTests.
 #   ALAMOFIRE_TEST_CONCURRENCY  The most tests to run at once. Unlimited by default. CI sets it for its smaller machines.
 #   TEST_TIMEOUT  Seconds testing may take before diagnostics are saved to .build/diagnostics and xcodebuild is
 #           stopped. None by default. In CI, 600 for simulators, which time only testing, and 900 otherwise, which also
@@ -51,7 +51,7 @@ quiet = true
 run = '''
 {{vars.functions}}
 start_firewalk
-run_xcodebuild "Alamofire macOS" macOS "platform=macOS" macOS test
+run_xcodebuild "platform=macOS" macOS test
 '''
 
 [tasks."test:catalyst"]
@@ -61,7 +61,7 @@ quiet = true
 run = '''
 {{vars.functions}}
 start_firewalk
-run_xcodebuild "Alamofire iOS" iOS "platform=macOS,variant=Mac Catalyst" Catalyst test
+run_xcodebuild "platform=macOS,variant=Mac Catalyst" Catalyst test
 '''
 
 [tasks."test:ios"]
@@ -137,8 +137,32 @@ shell = "bash -eo pipefail -c"
 quiet = true
 run = '''
 {{vars.functions}}
-run_xcodebuild "Alamofire macOS" "" "platform=macOS" build-macOS build
+run_xcodebuild "platform=macOS" build-macOS build
 '''
+
+[tasks.docs]
+description = "Build the DocC documentation in Source/Alamofire.docc into .build/Alamofire.doccarchive."
+usage = '''
+flag "--static" help="Transform the archive for static hosting, as on GitHub Pages"
+'''
+shell = "bash -eo pipefail -c"
+quiet = true
+run = '''
+swift package dump-symbol-graph --minimum-access-level public
+static_args=()
+if [ "${usage_static:-false}" = true ]; then static_args=(--transform-for-static-hosting --hosting-base-path Alamofire); fi
+xcrun docc convert Source/Alamofire.docc \
+    --additional-symbol-graph-dir .build/out/symbolgraph \
+    --fallback-display-name Alamofire \
+    --fallback-bundle-identifier org.alamofire.Alamofire \
+    --output-path .build/Alamofire.doccarchive \
+    "${static_args[@]}"
+'''
+
+[tasks.benchmark]
+description = "Run the benchmarks in the Benchmarks package. Arguments go to `swift package benchmark`, such as `--filter 'HTTPHeaders/.*'`."
+dir = "{{config_root}}/Benchmarks"
+run = "swift package --disable-sandbox benchmark"
 
 # Shared by the tasks above, so each runs in one shell and only the task that was asked for reports a failure. mise
 # renders this as a template, so it can't contain `{#`, `{{`, or `{%`.
@@ -195,9 +219,10 @@ start_firewalk() {
     echo "Firewalk didn't start. Its log:" >&2; cat .build/firewalk.log >&2; return 1
 }
 
-# run_xcodebuild SCHEME PLAN DESTINATION NAME ACTION [SIMULATOR_ID]
+# run_xcodebuild DESTINATION NAME ACTION [SIMULATOR_ID]
+# Builds the package's generated Alamofire-Package scheme. NAME is the platform, or a name for the build's logs.
 run_xcodebuild() {
-    local scheme=$1 plan=$2 destination=$3 name=$4 action=$5 simulator=${6:-}
+    local destination=$1 name=$2 action=$3 simulator=${4:-}
     local result="${RESULT:-.build/results/$name.xcresult}"
     case "$result" in
         *.xcresult) ;;
@@ -207,14 +232,18 @@ run_xcodebuild() {
     rm -rf "$result"
     # ARGS is shell text, so evaluate it to keep quoted arguments together.
     eval "local args=(${ARGS:-})"
-    local plan_args=()
-    if [ -n "$plan" ]; then plan_args=(-testPlan "$plan"); fi
+    # The thread sanitizer runs on tvOS and visionOS only, as the removed Xcode project's test plans had it.
+    local test_args=(-enableCodeCoverage NO)
+    case "$name" in
+        tvOS | visionOS) test_args+=(-enableThreadSanitizer YES) ;;
+    esac
+    if [ "$action" = build ]; then test_args=(); fi
     local raw_log=".build/xcodebuild-$name.log"
     mkdir -p .build
     xcodebuild_step() {
         # Busy CI machines can take a while to boot a simulator.
-        xcodebuild -project Alamofire.xcodeproj -scheme "$scheme" -destination "$destination" -destination-timeout 120 \
-            "${plan_args[@]}" "$@" 2>&1 | tee "$raw_log" | xcbeautify ${GITHUB_ACTIONS:+--renderer github-actions}
+        xcodebuild -scheme Alamofire-Package -destination "$destination" -destination-timeout 120 \
+            "${test_args[@]}" "$@" 2>&1 | tee "$raw_log" | xcbeautify ${GITHUB_ACTIONS:+--renderer github-actions}
     }
     # Runs xcodebuild_step under the test timeout, if there is one.
     test_step() {
@@ -470,7 +499,7 @@ test_on_simulator() {
     if [ -n "$id" ] && [ -n "$os" ] && [ "$shared" -gt 1 ]; then
         # Runtimes that share an identifier, like iOS 26.4 and 26.4.1, share their devices too, so simctl can't say
         # which one a device runs. Ask xcodebuild, which is slower but matches destinations exactly.
-        id=$(xcodebuild -project Alamofire.xcodeproj -scheme "Alamofire $platform" -showdestinations 2>/dev/null \
+        id=$(xcodebuild -scheme Alamofire-Package -showdestinations 2>/dev/null \
             | awk -v platform="$platform Simulator" -v os="$os" -v name="$name" '
                 index($0, "platform:" platform ",") && index($0, "OS:" os ",") && index($0, ", name:" name " }") {
                     match($0, /id:[^,]+/); print substr($0, RSTART + 3, RLENGTH - 3); exit }')
@@ -494,6 +523,6 @@ test_on_simulator() {
     # CI machines run one job after another, and a job that was killed can leave simulators running.
     if [ "${CI:-}" = true ]; then xcrun simctl shutdown all; fi
 
-    run_xcodebuild "Alamofire $platform" "$platform" "$destination" "$platform" test "$id"
+    run_xcodebuild "$destination" "$platform" test "$id"
 }
 '''

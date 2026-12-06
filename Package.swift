@@ -26,17 +26,16 @@
 import PackageDescription
 
 let package = Package(name: "Alamofire",
-                      platforms: [.macOS(.v12),
-                                  .iOS(.v15),
-                                  .tvOS(.v15),
-                                  .watchOS(.v9)],
+                      platforms: [.macOS(.v13),
+                                  .iOS(.v16),
+                                  .tvOS(.v16),
+                                  .watchOS(.v9),
+                                  .visionOS(.v1)],
                       products: [
-                          .library(name: "Alamofire", targets: ["Alamofire"]),
-                          .library(name: "AlamofireDynamic", type: .dynamic, targets: ["Alamofire"])
+                          .library(name: "Alamofire", targets: ["Alamofire"])
                       ],
                       targets: [.target(name: "Alamofire",
                                         path: "Source",
-                                        exclude: ["Info.plist"],
                                         resources: [.process("PrivacyInfo.xcprivacy")],
                                         swiftSettings: [.enableUpcomingFeature("ExistentialAny")],
                                         linkerSettings: [.linkedFramework("CFNetwork",
@@ -47,7 +46,5 @@ let package = Package(name: "Alamofire",
                                 .testTarget(name: "AlamofireTests",
                                             dependencies: ["Alamofire"],
                                             path: "Tests",
-                                            exclude: ["Info.plist", "Test Plans"],
-                                            resources: [.process("Resources")],
-                                            swiftSettings: [.swiftLanguageMode(.v6)])],
-                      swiftLanguageModes: [.v5])
+                                            resources: [.process("Resources")])],
+                      swiftLanguageModes: [.v6])

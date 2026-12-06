@@ -73,7 +73,6 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
     // MARK: Default Behavior Tests
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func expiredCertificateRequestFailsWithNoServerTrustPolicy() async {
         // Given
         let expectation = Completion("\(expiredURLString)", timeout: .trustEvaluation)
@@ -100,13 +99,12 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
     }
 
     @Test(.disabled("Revocation behavior of default evaluation is unstable across platforms; left for debugging only."))
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func revokedCertificateRequestBehaviorWithNoServerTrustPolicy() async {
         // Given
         let expectation = Completion("\(revokedURLString)", timeout: .retriedRequest)
         let manager = stored(Session.independent(configuration: revokedConfiguration, interceptor: DroppedConnectionRetrier()))
 
-        let error = Capture<(any Error)?>()
+        let error = Capture<any Error?>()
 
         // When
         manager.request(revokedURLString)
@@ -124,7 +122,6 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
     // MARK: Server Trust Policy - Perform Default Tests
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func expiredCertificateRequestFailsWithDefaultServerTrustPolicy() async {
         // Given
         let evaluators = [expiredHost: DefaultTrustEvaluator(validateHost: true)]
@@ -155,7 +152,6 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
     }
 
     @Test(.disabled("Revocation behavior of default evaluation is unstable across platforms; left for debugging only."))
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func revokedCertificateRequestBehaviorWithDefaultServerTrustPolicy() async {
         // Given
         let defaultPolicy = DefaultTrustEvaluator()
@@ -166,7 +162,7 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
                                                  serverTrustManager: ServerTrustManager(evaluators: evaluators)))
 
         let expectation = Completion("\(revokedURLString)", timeout: .retriedRequest)
-        let error = Capture<(any Error)?>()
+        let error = Capture<any Error?>()
 
         // When
         manager.request(revokedURLString)
@@ -184,7 +180,6 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
     // MARK: Server Trust Policy - Perform Revoked Tests
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func expiredCertificateRequestFailsWithRevokedServerTrustPolicy() async {
         // Given
         let policy = RevocationTrustEvaluator()
@@ -220,7 +215,6 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
     // watchOS doesn't perform revocation checking at all.
     #if !os(watchOS)
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func revokedCertificateRequestFailsWithRevokedServerTrustPolicy() async {
         // Given
         let policy = RevocationTrustEvaluator(options: [.requirePositiveResponse, .any])
@@ -265,7 +259,6 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
     // MARK: Server Trust Policy - Certificate Pinning Tests
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func expiredCertificateRequestFailsWhenPinningLeafCertificateWithCertificateChainValidation() async {
         // Given
         let certificates = [TestCertificates.leaf]
@@ -298,7 +291,6 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func expiredCertificateRequestFailsWhenPinningAllCertificatesWithCertificateChainValidation() async {
         // Given
         let certificates = [TestCertificates.leaf,
@@ -335,7 +327,6 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func expiredCertificateRequestSucceedsWhenPinningLeafCertificateWithoutCertificateChainOrHostValidation() async {
         // Given
         let certificates = [TestCertificates.leaf]
@@ -345,7 +336,7 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
                                                  serverTrustManager: ServerTrustManager(evaluators: evaluators)))
 
         let expectation = Completion("\(expiredURLString)", timeout: .trustEvaluation)
-        let error = Capture<(any Error)?>()
+        let error = Capture<any Error?>()
 
         // When
         manager.request(expiredURLString)
@@ -361,7 +352,6 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func expiredCertificateRequestSucceedsWhenPinningIntermediateCACertificateWithoutCertificateChainOrHostValidation() async {
         // Given
         let certificates = [TestCertificates.intermediateCA2]
@@ -371,7 +361,7 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
                                                  serverTrustManager: ServerTrustManager(evaluators: evaluators)))
 
         let expectation = Completion("\(expiredURLString)", timeout: .trustEvaluation)
-        let error = Capture<(any Error)?>()
+        let error = Capture<any Error?>()
 
         // When
         manager.request(expiredURLString)
@@ -387,7 +377,6 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func expiredCertificateRequestSucceedsWhenPinningRootCACertificateWithoutCertificateChainValidation() async {
         // Given
         let certificates = [TestCertificates.rootCA]
@@ -397,7 +386,7 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
                                                  serverTrustManager: ServerTrustManager(evaluators: evaluators)))
 
         let expectation = Completion("\(expiredURLString)", timeout: .trustEvaluation)
-        let error = Capture<(any Error)?>()
+        let error = Capture<any Error?>()
 
         // When
         manager.request(expiredURLString)
@@ -415,7 +404,6 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
     // MARK: Server Trust Policy - Public Key Pinning Tests
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func expiredCertificateRequestFailsWhenPinningLeafPublicKeyWithCertificateChainValidation() async {
         // Given
         let keys = [TestCertificates.leaf].af.publicKeys
@@ -448,7 +436,6 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func expiredCertificateRequestSucceedsWhenPinningLeafPublicKeyWithoutCertificateChainOrHostValidation() async {
         // Given
         let keys = [TestCertificates.leaf].af.publicKeys
@@ -458,7 +445,7 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
                                                  serverTrustManager: ServerTrustManager(evaluators: evaluators)))
 
         let expectation = Completion("\(expiredURLString)", timeout: .trustEvaluation)
-        let error = Capture<(any Error)?>()
+        let error = Capture<any Error?>()
 
         // When
         manager.request(expiredURLString)
@@ -474,7 +461,6 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func expiredCertificateRequestSucceedsWhenPinningIntermediateCAPublicKeyWithoutCertificateChainOrHostValidation() async {
         // Given
         let keys = [TestCertificates.intermediateCA2].af.publicKeys
@@ -484,7 +470,7 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
                                                  serverTrustManager: ServerTrustManager(evaluators: evaluators)))
 
         let expectation = Completion("\(expiredURLString)", timeout: .trustEvaluation)
-        let error = Capture<(any Error)?>()
+        let error = Capture<any Error?>()
 
         // When
         manager.request(expiredURLString)
@@ -500,7 +486,6 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func expiredCertificateRequestSucceedsWhenPinningRootCAPublicKeyWithoutCertificateChainValidation() async {
         // Given
         let keys = [TestCertificates.rootCA].af.publicKeys
@@ -510,7 +495,7 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
                                                  serverTrustManager: ServerTrustManager(evaluators: evaluators)))
 
         let expectation = Completion("\(expiredURLString)", timeout: .trustEvaluation)
-        let error = Capture<(any Error)?>()
+        let error = Capture<any Error?>()
 
         // When
         manager.request(expiredURLString)
@@ -528,7 +513,6 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
     // MARK: Server Trust Policy - Disabling Evaluation Tests
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func expiredCertificateRequestSucceedsWhenDisablingEvaluation() async {
         // Given
         let evaluators = [expiredHost: DisabledTrustEvaluator()]
@@ -536,7 +520,7 @@ struct TLSEvaluationExpiredLeafCertificateTestCase {
                                                  serverTrustManager: ServerTrustManager(evaluators: evaluators)))
 
         let expectation = Completion("\(expiredURLString)", timeout: .trustEvaluation)
-        let error = Capture<(any Error)?>()
+        let error = Capture<any Error?>()
 
         // When
         manager.request(expiredURLString)
@@ -590,7 +574,6 @@ struct DroppedConnectionRetrier: RequestInterceptor {
 @Suite(.storesInstances)
 struct DroppedConnectionRetrierTests {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func handshakeDropIsRetried() async {
         let result = await retryResult(for: URLError(.secureConnectionFailed, userInfo: ["_kCFStreamErrorCodeKey": -9816]))
 
@@ -598,7 +581,6 @@ struct DroppedConnectionRetrierTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func stalledConnectionIsRetried() async {
         let result = await retryResult(for: URLError(.timedOut))
 
@@ -606,7 +588,6 @@ struct DroppedConnectionRetrierTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func otherTLSFailuresAreNotRetried() async {
         let untrusted = await retryResult(for: URLError(.serverCertificateUntrusted))
         let otherSecureConnectionFailure = await retryResult(for: URLError(.secureConnectionFailed, userInfo: ["_kCFStreamErrorCodeKey": -9806]))
@@ -616,7 +597,6 @@ struct DroppedConnectionRetrierTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func handshakeDropIsNotRetriedPastTheMaximum() async {
         let result = await retryResult(for: URLError(.secureConnectionFailed, userInfo: ["_kCFStreamErrorCodeKey": -9816]),
                                        retrier: DroppedConnectionRetrier(maximumRetries: 0))
@@ -624,7 +604,6 @@ struct DroppedConnectionRetrierTests {
         #expect(result == .doNotRetry)
     }
 
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     private func retryResult(for error: URLError, retrier: DroppedConnectionRetrier = DroppedConnectionRetrier()) async -> RetryResult {
         let session = stored(Session.independent(startRequestsImmediately: false))
         let request = session.request(Endpoint())

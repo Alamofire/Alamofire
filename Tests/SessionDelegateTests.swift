@@ -31,7 +31,6 @@ struct SessionDelegateTestCase {
     // MARK: - Tests - Deinitialized Session
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func delegateIgnoresDataReceivedAfterItsSessionIsDeinitialized() {
         // Given
         // A delegate with no Session, as when the Session is deinitialized while its URLSession still has data
@@ -47,7 +46,6 @@ struct SessionDelegateTestCase {
     // MARK: - Tests - Redirects
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestWillPerformHTTPRedirectionByDefault() async {
         // Given
         let session = stored(Session.independent(configuration: .ephemeral))
@@ -77,7 +75,6 @@ struct SessionDelegateTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestWillPerformRedirectionMultipleTimesByDefault() async {
         // Given
         let session = stored(Session.independent(configuration: .ephemeral))
@@ -104,7 +101,6 @@ struct SessionDelegateTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestWillPerformRedirectionFor307Response() async {
         // Given
         let session = stored(Session.independent(configuration: .ephemeral))
@@ -136,7 +132,6 @@ struct SessionDelegateTestCase {
     // MARK: - Tests - Notification
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func appropriateNotificationsAreCalledWithRequestForDataRequest() async {
         // Given
         let session = stored(Session.independent(startRequestsImmediately: false))
@@ -192,7 +187,6 @@ struct SessionDelegateTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func didCompleteNotificationIsCalledWithRequestForDownloadRequests() async {
         // Given
         let session = stored(Session.independent(startRequestsImmediately: false))

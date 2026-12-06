@@ -40,12 +40,10 @@ struct RetryPolicyTestCase {
         init(_ url: URL, method: HTTPMethod, response: HTTPURLResponse?, session: Session) {
             mockedResponse = response
 
-            let request = Session.RequestConvertible(url: url,
-                                                     method: method,
-                                                     parameters: nil,
-                                                     encoding: URLEncoding.default,
-                                                     headers: nil,
-                                                     requestModifier: nil)
+            let request = Session.ParameterlessRequestConvertible(url: url,
+                                                                  method: method,
+                                                                  headers: nil,
+                                                                  requestModifier: nil)
 
             urlRequest = try! request.asURLRequest()
 
@@ -153,7 +151,6 @@ struct RetryPolicyTestCase {
     // MARK: Tests - Retry
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func retryIsNotPerformedOnCancelledRequests() async {
         // Given
         let retrier = InspectorInterceptor(Retrier { _, _, _, completion in
@@ -177,7 +174,6 @@ struct RetryPolicyTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func retryPolicyRetriesRequestsBelowRetryLimit() async {
         // Given
         let retryPolicy = RetryPolicy()
@@ -219,7 +215,6 @@ struct RetryPolicyTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func retryPolicyRetriesIdempotentRequests() async {
         // Given
         let retryPolicy = RetryPolicy()
@@ -249,7 +244,6 @@ struct RetryPolicyTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func retryPolicyRetriesRequestsWithRetryableStatusCodes() async {
         // Given
         let retryPolicy = RetryPolicy()
@@ -279,7 +273,6 @@ struct RetryPolicyTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func retryPolicyRetriesRequestsWithRetryableErrors() async {
         // Given
         let retryPolicy = RetryPolicy()
@@ -311,7 +304,6 @@ struct RetryPolicyTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func retryPolicyRetriesRequestsWithRetryableAFErrors() async {
         // Given
         let retryPolicy = RetryPolicy()
@@ -343,7 +335,6 @@ struct RetryPolicyTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func retryPolicyDoesNotRetryErrorsThatAreNotRetryable() async {
         // Given
         let retryPolicy = RetryPolicy()
@@ -381,7 +372,6 @@ struct RetryPolicyTestCase {
     // MARK: Tests - Exponential Backoff
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func retryPolicyTimeDelayBacksOffExponentially() async {
         // Given
         let retryPolicy = RetryPolicy(retryLimit: 4)

@@ -27,7 +27,6 @@ import Foundation
 import Network
 
 /// `RequestRetrier` which uses `NWPathMonitor` to detect when connectivity is restored to retry failed requests.
-@available(macOS 10.14, iOS 12, tvOS 12, watchOS 5, visionOS 1, *)
 public final class OfflineRetrier: RequestAdapter, RequestRetrier, RequestInterceptor, Sendable {
     /// Default amount of time to wait for connectivity to be restored before failure. `.seconds(5)` by default.
     public static let defaultWait: DispatchTimeInterval = .seconds(5)
@@ -99,7 +98,6 @@ public final class OfflineRetrier: RequestAdapter, RequestRetrier, RequestInterc
     ///   - isOfflineError: Predicate closure used to determine whether a particular `any Error` indicates connectivity
     ///                     is offline. Returning `false` moves to the next retrier, if any.
     ///
-    @available(macOS 11, iOS 14, tvOS 14, watchOS 7, visionOS 1, *)
     public convenience init(prohibitedInterfaceTypes: [NWInterface.InterfaceType],
                             maximumWait: DispatchTimeInterval = OfflineRetrier.defaultWait,
                             isOfflineError: @escaping @Sendable (_ error: any Error) -> Bool = OfflineRetrier.defaultIsOfflineError) {
@@ -158,7 +156,6 @@ public final class OfflineRetrier: RequestAdapter, RequestRetrier, RequestInterc
     }
 }
 
-@available(macOS 10.14, iOS 12, tvOS 12, watchOS 5, visionOS 1, *)
 extension OfflineRetrier.State {
     fileprivate mutating func startListening(onResult: @escaping @Sendable (_ result: PathMonitor.Result) -> Void) {
         let timeout = DispatchWorkItem {
@@ -180,7 +177,6 @@ extension OfflineRetrier.State {
     }
 }
 
-@available(macOS 10.14, iOS 12, tvOS 12, watchOS 5, visionOS 1, *)
 extension RequestInterceptor where Self == OfflineRetrier {
     /// Creates an instance from the provided `NWPathMonitor`, maximum wait for connectivity, and offline error predicate.
     ///
@@ -225,7 +221,6 @@ extension RequestInterceptor where Self == OfflineRetrier {
     ///   - isOfflineError: Predicate closure used to determine whether a paricular `any Error` indicates connectivity
     ///                     is offline. Returning `false` moves to the next retrier, if any.
     ///
-    @available(macOS 11, iOS 14, tvOS 14, watchOS 7, visionOS 1, *)
     public static func offlineRetrier(
         prohibitedInterfaceTypes: [NWInterface.InterfaceType],
         maximumWait: DispatchTimeInterval = OfflineRetrier.defaultWait,
@@ -243,7 +238,6 @@ extension RequestInterceptor where Self == OfflineRetrier {
 }
 
 /// Internal abstraction for starting and stopping a path monitor. Used for testing.
-@available(macOS 10.14, iOS 12, tvOS 12, watchOS 5, visionOS 1, *)
 struct PathMonitor {
     enum Result {
         case pathAvailable, timeout
@@ -263,7 +257,6 @@ struct PathMonitor {
     }
 }
 
-@available(macOS 10.14, iOS 12, tvOS 12, watchOS 5, visionOS 1, *)
 extension PathMonitor {
     init(_ pathMonitor: NWPathMonitor) {
         start = { queue, onResult in

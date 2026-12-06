@@ -31,7 +31,6 @@ struct CachedResponseHandlerTestCase {
     // MARK: Tests - Per Request
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestCachedResponseHandlerCanCacheResponse() async {
         // Given
         let session = session()
@@ -53,7 +52,6 @@ struct CachedResponseHandlerTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestCachedResponseHandlerCanNotCacheResponse() async {
         // Given
         let session = session()
@@ -75,7 +73,6 @@ struct CachedResponseHandlerTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestCachedResponseHandlerCanModifyCacheResponse() async {
         // Given
         let session = session()
@@ -107,7 +104,6 @@ struct CachedResponseHandlerTestCase {
     // MARK: Tests - Per Session
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionCachedResponseHandlerCanCacheResponse() async {
         // Given
         let session = session(using: ResponseCacher.cache)
@@ -129,7 +125,6 @@ struct CachedResponseHandlerTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionCachedResponseHandlerCanNotCacheResponse() async {
         // Given
         let session = session(using: ResponseCacher.doNotCache)
@@ -151,7 +146,6 @@ struct CachedResponseHandlerTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionCachedResponseHandlerCanModifyCacheResponse() async {
         // Given
         let cacher = ResponseCacher(behavior: .modify { _, response in
@@ -183,7 +177,6 @@ struct CachedResponseHandlerTestCase {
     // MARK: Tests - Per Request Prioritization
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestCachedResponseHandlerIsPrioritizedOverSessionCachedResponseHandler() async {
         // Given
         let session = session(using: ResponseCacher.cache)
@@ -206,8 +199,7 @@ struct CachedResponseHandlerTestCase {
 
     // MARK: Private - Test Helpers
 
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
-    private func session(using handler: (any CachedResponseHandler)? = nil) -> Session {
+    private func session(using handler: any CachedResponseHandler? = nil) -> Session {
         let configuration = URLSessionConfiguration.af.default
         let capacity = 100_000_000
         let cache: URLCache

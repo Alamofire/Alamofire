@@ -116,7 +116,6 @@ struct JSONParameterEncoderTests {
 struct SortedKeysJSONParameterEncoderTests {
     @Test
     func jsonEncoderSortedKeysHasSortedKeys() throws {
-        guard #available(macOS 10.13, iOS 11.0, tvOS 11.0, watchOS 4.0, *) else { return }
         // Given
         let encoder = JSONParameterEncoder.sortedKeys
         let request = Endpoint().urlRequest

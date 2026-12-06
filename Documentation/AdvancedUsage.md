@@ -75,7 +75,7 @@
   - [Automatic Cancellation](#automatic-cancellation)
   - [`DataStreamRequest` Support](#datastreamrequest-support)
   - [Value Stream Handlers](#value-stream-handlers)
-- [Network Reachability](#network-reachability)
+- [Retrying Requests When Offline](#retrying-requests-when-offline)
 
 # Advanced Usage
 
@@ -181,7 +181,7 @@ let session = Session(interceptor: policy)
 
 ### Adding a `ServerTrustManager`
 
-> For projects deploying to iOS 14, tvOS 14, watchOS 7, or macOS 11 or later, [Apple now provides built in pinning capabilities](https://developer.apple.com/news/?id=g9ejcf8y) configurable in your app's Info.plist. Please use that capability before implementing your own using Alamofire.
+> [Apple provides built in pinning capabilities](https://developer.apple.com/news/?id=g9ejcf8y) configurable in your app's Info.plist. Please use that capability before implementing your own using Alamofire.
 
 Alamofire’s `ServerTrustManager` class encapsulates mappings between domains and instances of `ServerTrustEvaluating`-conforming types, which provide the ability to customize a `Session`’s handling of TLS security. This includes the use of certificate and public key pinning as well as certificate revocation checking. For more information, see the section about the `ServerTrustManager` and `ServerTrustEvaluating`. Initializing a `ServerTrustManager` is as simple as providing a mapping between the domain and the type of evaluation to be performed:
 
@@ -561,7 +561,7 @@ AF.streamRequest(...)
 
 ### `UploadRequest`
 
-`UploadRequest` is a subclass of `DataRequest` which encapsulates a `URLSessionUploadTask`, uploading a `Data` value, file on disk, or `InputStream` to a remote server.
+`UploadRequest` is a subclass of `DataRequest` which encapsulates a `URLSessionUploadTask`, uploading a `Data` value or file on disk to a remote server.
 
 #### Additional State
 
@@ -981,7 +981,7 @@ public enum Behavior {
 
 ## Using `EventMonitor`s
 
-The `EventMonitor` protocol allows the observation and inspection of a large number of internal Alamofire events. These include all `URLSessionDelegate`, `URLSessionTaskDelegate`, and `URLSessionDownloadDelegate` methods implemented by Alamofire as well as a large number of internal `Request` events. In addition to these events, which by default are an empty method that does no work, the `EventMonitor` protocol also requires a `DispatchQueue` on which all the events are dispatched in order to maintain performance. This `DispatchQueue` defaults to `.main`, but dedicated serial queues are recommended for any custom conforming types.
+The `EventMonitor` protocol allows the observation and inspection of a large number of internal Alamofire events. These include all `URLSessionDelegate`, `URLSessionTaskDelegate`, and `URLSessionDownloadDelegate` methods implemented by Alamofire as well as a large number of internal `Request` events. By default, each event is an empty method that does no work. Events are called synchronously, in order, on whichever of Alamofire's internal queues produced them, so conforming types must be thread safe and should return quickly. Expensive work, or work that must happen on a particular queue, like updating UI, should be dispatched elsewhere.
 
 ### Logging
 
@@ -989,8 +989,6 @@ Perhaps the biggest use of the `EventMonitor` protocol is to implement the loggi
 
 ```swift
 final class Logger: EventMonitor {
-    let queue = DispatchQueue(label: ...)
-
     // Event called when any type of Request is resumed.
     func requestDidResume(_ request: Request) {
         print("Resuming: \(request)")
@@ -1523,28 +1521,12 @@ for await description in request.cURLDescriptions() {
 }
 ```
 
-## Network Reachability
+## Retrying Requests When Offline
 
-The `NetworkReachabilityManager` listens for changes in the reachability of hosts and addresses for both Cellular and WiFi network interfaces.
+`OfflineRetrier` uses `NWPathMonitor` to wait, up to a maximum time, for connectivity to return before retrying requests that failed because the device was offline. Connectivity shouldn't be checked before sending a request; send it, and let the retrier handle an offline failure.
 
 ```swift
-let manager = NetworkReachabilityManager(host: "www.apple.com")
-
-manager?.startListening { status in
-    print("Network Status Changed: \(status)")
-}
+let session = Session(interceptor: .offlineRetrier(maximumWait: .seconds(10)))
 ```
 
-> Make sure to remember to retain the `manager` in the above example, or no status changes will be reported.
-> Also, do not include the scheme in the `host` string or reachability won't function correctly.
-
-There are some important things to remember when using network reachability to determine what to do next.
-
-- **DO NOT** use Reachability to determine if a network request should be sent.
-  - You should **ALWAYS** send it.
-- When reachability is restored, use the event to retry failed network requests.
-  - Even though the network requests may still fail, this is a good moment to retry them.
-- The network reachability status can be useful for determining why a network request may have failed.
-  - If a network request fails, it is more useful to tell the user that the network request failed due to being offline rather than a more technical error, such as "request timed out."
-
-Alternatively, using a `RequestRetrier`, like the built in `RetryPolicy`, instead of reachability updates to retry requests which failed to a network failure will likely be simpler and more reliable. By default, `RetryPolicy` will retry idempotent requests on a variety of error conditions, including an offline network connection.
+It can be combined with other retriers, like `RetryPolicy`, using an `Interceptor`. A `RetryPolicy` alone will also retry idempotent requests on a variety of error conditions, including an offline network connection.

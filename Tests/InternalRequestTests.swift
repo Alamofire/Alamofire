@@ -29,7 +29,6 @@ import Testing
 @Suite(.storesInstances)
 struct InternalRequestTests {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func multipleFinishInvocationsDoNotCallSerializersMoreThanOnce() async {
         // Given
         let session = stored(Session.independent(startRequestsImmediately: false))
@@ -57,7 +56,6 @@ struct InternalRequestTests {
 
     #if canImport(zlib) && !os(Android) // Match RequestCompression support.
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestCompressorProperlyCalculatesAdler32() {
         // Given
         let compressor = DeflateRequestCompressor()
@@ -71,7 +69,6 @@ struct InternalRequestTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestCompressorDeflatesDataCorrectly() throws {
         // Given
         let compressor = DeflateRequestCompressor()

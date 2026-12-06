@@ -146,7 +146,6 @@ struct AuthenticationInterceptorTestCase {
     // MARK: - Tests - Adapt
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorCanAdaptURLRequest() async {
         // Given
         let credential = TestCredential()
@@ -179,7 +178,6 @@ struct AuthenticationInterceptorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorRethrowsRefreshErrorToAllDeferredAdaptOperations() async {
         // Given
         let session = stored(Session.independent())
@@ -224,7 +222,6 @@ struct AuthenticationInterceptorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorQueuesAdaptOperationWhenRefreshing() async {
         // Given
         let credential = TestCredential(requiresRefresh: true)
@@ -267,7 +264,6 @@ struct AuthenticationInterceptorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorQueuesMultipleAdaptOperationsWhenRefreshing() async {
         // Given
         let credential = TestCredential(requiresRefresh: true)
@@ -307,7 +303,6 @@ struct AuthenticationInterceptorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorThrowsMissingCredentialErrorWhenCredentialIsNil() async {
         // Given
         let authenticator = TestAuthenticator()
@@ -342,7 +337,6 @@ struct AuthenticationInterceptorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorRethrowsRefreshErrorFromAdapt() async {
         // Given
         let credential = TestCredential(requiresRefresh: true)
@@ -387,7 +381,6 @@ struct AuthenticationInterceptorTestCase {
     // If we not using swift-corelibs-foundation where URLRequest to /invalid/path is a fatal error.
     #if !canImport(FoundationNetworking)
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorDoesNotRetryWithoutResponse() async {
         // Given
         let credential = TestCredential()
@@ -424,7 +417,6 @@ struct AuthenticationInterceptorTestCase {
     #endif
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorDoesNotRetryWhenRequestDoesNotFailDueToAuthError() async {
         // Given
         let credential = TestCredential()
@@ -460,7 +452,6 @@ struct AuthenticationInterceptorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorThrowsMissingCredentialErrorWhenCredentialIsNilAndRequestShouldBeRetried() async {
         // Given
         let credential = TestCredential()
@@ -505,7 +496,6 @@ struct AuthenticationInterceptorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorRetriesRequestThatFailedWithOutdatedCredential() async {
         // Given
         let credential = TestCredential()
@@ -550,7 +540,6 @@ struct AuthenticationInterceptorTestCase {
 
     // Produces double lock reported in https://github.com/Alamofire/Alamofire/issues/3294#issuecomment-703241558
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorDoesNotDeadlockWhenAuthenticatorCallsRefreshCompletionSynchronouslyOnCallingQueue() async {
         // Given
         let credential = TestCredential(requiresRefresh: true)
@@ -596,7 +585,6 @@ struct AuthenticationInterceptorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorRetriesRequestAfterRefresh() async {
         // Given
         let credential = TestCredential()
@@ -633,7 +621,6 @@ struct AuthenticationInterceptorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorTriggersRetryRefreshAfterProactiveRefreshUsesStaleURL() async {
         // Given
         // When a request is deferred via requiresRefresh, handleRefreshSuccess replays it through
@@ -673,7 +660,6 @@ struct AuthenticationInterceptorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorRethrowsRefreshErrorFromRetry() async {
         // Given
         let credential = TestCredential()
@@ -714,7 +700,6 @@ struct AuthenticationInterceptorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorRethrowsRefreshErrorToAllPendingRetryRequests() async {
         // Given
         let credential = TestCredential()
@@ -756,7 +741,6 @@ struct AuthenticationInterceptorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorAllowsNewRequestsToTriggerRefreshAfterPreviousRefreshFailure() async {
         // Given
         // A failed refresh sets .failed state on the interceptor. A subsequent, independent request
@@ -810,7 +794,6 @@ struct AuthenticationInterceptorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorTriggersRefreshWithMultipleParallelRequestsReturning401Responses() async {
         // Given
         let credential = TestCredential()
@@ -859,7 +842,6 @@ struct AuthenticationInterceptorTestCase {
     // MARK: - Tests - Excessive Refresh
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorIgnoresExcessiveRefreshWhenRefreshWindowIsNil() async {
         // Given
         let credential = TestCredential()
@@ -901,7 +883,6 @@ struct AuthenticationInterceptorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorThrowsExcessiveRefreshErrorWhenExcessiveRefreshOccurs() async {
         // Given
         let credential = TestCredential()
@@ -944,7 +925,6 @@ struct AuthenticationInterceptorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorThrowsExcessiveRefreshErrorFromAdaptPath() async {
         // Given
         // The requiresRefresh path can also trigger excessive refresh. When a refresh produces a credential that still
@@ -985,7 +965,6 @@ struct AuthenticationInterceptorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorThrowsExcessiveRefreshErrorToAllDeferredAdaptOperationsOnReplay() async {
         // Given
         // When multiple requests are queued during a requiresRefresh-triggered refresh, and the refresh produces a
@@ -1035,7 +1014,6 @@ struct AuthenticationInterceptorTestCase {
     // MARK: - Tests - Additional Coverage
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorHandlesMultipleSuccessiveRefreshCyclesCorrectly() async {
         // Given
         // Two independent 401→refresh→success cycles on the same interceptor instance. Verifies that
@@ -1092,7 +1070,6 @@ struct AuthenticationInterceptorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorAdaptsNewRequestWithoutDeferringWhileRetryPathRefreshIsInProgress() async {
         // Given
         // When a refresh is triggered by the retry path, adaptOperations is empty. Any new adapt call must NOT be
@@ -1143,7 +1120,6 @@ struct AuthenticationInterceptorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorAllowsNewRefreshAfterExternalCredentialUpdateFollowingRetryPathFailure() async {
         // Given
         // After a retry-path refresh fails the interceptor enters .failed state, which blocks subsequent retries from
@@ -1197,7 +1173,6 @@ struct AuthenticationInterceptorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorAdaptsDirectlyAfterExternalCredentialUpdateFollowingProactiveRefreshFailure() async {
         // Given
         // After a proactive (requiresRefresh-triggered) refresh failure the interceptor is in .failed state with the
@@ -1250,7 +1225,6 @@ struct AuthenticationInterceptorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorDoesNotDeadlockWhenAuthenticatorCallsRefreshCompletionSynchronouslyOnRetryPath() async {
         // Given
         // The refresh(_:for:insideLock:) helper dispatches to a serial queue via queue.async before calling
@@ -1289,7 +1263,6 @@ struct AuthenticationInterceptorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func excessiveRefreshTimestampsArePreservedAfterFailedStateIsClearedByAdapt() async {
         // Given
         // The adapt path clears .failed to .idle to allow new requests to trigger a fresh refresh. The refreshTimestamps
@@ -1356,7 +1329,6 @@ struct AuthenticationInterceptorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorThrowsMissingCredentialErrorWhenCredentialIsSetToNilAfterBeingValid() async {
         // Given
         // Setting interceptor.credential = nil calls updateCredential(nil), which stores nil, increments credentialVersion,
@@ -1395,7 +1367,6 @@ struct AuthenticationInterceptorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorThrowsExcessiveRefreshErrorImmediatelyWhenMaximumAttemptsIsZero() async {
         // Given
         // A RefreshWindow with maximumAttempts: 0 makes every refresh attempt immediately excessive: isRefreshExcessive
@@ -1434,7 +1405,6 @@ struct AuthenticationInterceptorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorThrowsExcessiveRefreshErrorToAllParallelRequestsAfterExceedingRefreshWindow() async {
         // Given
         // Three parallel requests all get 401, triggering one refresh (a0 → a1). All three retry with a1 and all get
@@ -1488,7 +1458,6 @@ struct AuthenticationInterceptorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func interceptorAllowsProactiveRefreshFromFailedStateUnlikeRetryPath() async {
         // Given
         // After a proactive refresh failure, refreshState is .failed. The retry path has an explicit .failed case that

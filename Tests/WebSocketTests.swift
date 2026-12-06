@@ -15,7 +15,6 @@ import Testing
 @Suite(.storesInstances)
 struct WebSocketTests {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func webSocketsCanReceiveMessageEvents() async {
         // Given
         let didConnect = Completion("didConnect")
@@ -60,7 +59,6 @@ struct WebSocketTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func webSocketsCanReceiveMessageEventsWithParameters() async {
         // Given
         let didConnect = Completion("didConnect")
@@ -105,7 +103,6 @@ struct WebSocketTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func webSocketsCanReceiveAMessage() async {
         // Given
         let didReceiveMessage = Completion("didReceiveMessage")
@@ -131,7 +128,6 @@ struct WebSocketTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func webSocketsCanReceiveADecodableMessage() async {
         // Given
         let didConnect = Completion("didConnect")
@@ -178,7 +174,6 @@ struct WebSocketTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func webSocketsCanReceiveADecodableValue() async {
         // Given
         let didReceiveValue = Completion("didReceiveMessage")
@@ -204,7 +199,6 @@ struct WebSocketTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func webSocketsCanReceiveAMessageWithAProtocol() async {
         // Given
         let didConnect = Completion("didConnect")
@@ -250,7 +244,6 @@ struct WebSocketTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func webSocketsCanReceiveMultipleMessages() async {
         // Given
         let count = 5
@@ -297,7 +290,6 @@ struct WebSocketTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func webSocketsCanSendAndReceiveMessages() async {
         // Given
         let didConnect = Completion("didConnect")
@@ -348,7 +340,6 @@ struct WebSocketTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func webSocketsCanBeCancelled() async {
         // Given
         let didConnect = Completion("didConnect")
@@ -385,7 +376,6 @@ struct WebSocketTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func onePingOnly() async {
         // Given
         let didConnect = Completion("didConnect")
@@ -453,7 +443,6 @@ struct WebSocketTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func timePingsOccur() async {
         // Given
         let didConnect = Completion("didConnect")
@@ -496,7 +485,6 @@ struct WebSocketTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func webSocketFailsWithTooSmallMaximumMessageSize() async {
         // Given
         let didConnect = Completion("didConnect")
@@ -528,7 +516,6 @@ struct WebSocketTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func webSocketsFinishAfterNonNormalResponseCode() async {
         // Given
         let didConnect = Completion("didConnect")
@@ -573,7 +560,6 @@ struct WebSocketTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func webSocketsCanHaveMultipleHandlers() async {
         // Given
         let didConnect = Completion("didConnect", expectedCount: 2)
@@ -650,7 +636,6 @@ struct WebSocketTests {
 @Suite(.storesInstances)
 struct WebSocketIntegrationTests {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func webSocketsCanReceiveMessageEventsAfterRetry() async {
         // Given
         let didConnect = Completion("didConnect")
@@ -696,7 +681,6 @@ struct WebSocketIntegrationTests {
     }
 }
 
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 extension WebSocketRequest {
     @discardableResult
     func onCompletion(queue: DispatchQueue = .main, handler: @escaping @Sendable () -> Void) -> Self {
@@ -708,7 +692,6 @@ extension WebSocketRequest {
     }
 }
 
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 extension Foundation.URLSessionWebSocketTask.Message: Swift.Equatable {
     public static func ==(lhs: URLSessionWebSocketTask.Message, rhs: URLSessionWebSocketTask.Message) -> Bool {
         switch (lhs, rhs) {
@@ -734,11 +717,10 @@ extension Foundation.URLSessionWebSocketTask.Message: Swift.Equatable {
     }
 }
 
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 extension Session {
     func webSocketRequest(_ endpoint: Endpoint,
                           configuration: WebSocketRequest.Configuration = .default,
-                          interceptor: (any RequestInterceptor)? = nil) -> WebSocketRequest {
+                          interceptor: any RequestInterceptor? = nil) -> WebSocketRequest {
         webSocketRequest(performing: endpoint as (any URLRequestConvertible),
                          configuration: configuration,
                          interceptor: interceptor)

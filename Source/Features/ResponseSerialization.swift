@@ -39,7 +39,7 @@ public protocol DataResponseSerializerProtocol<SerializedObject>: Sendable {
     ///
     /// - Returns:    The `SerializedObject`.
     /// - Throws:     Any `Error` produced during serialization.
-    func serialize(request: URLRequest?, response: HTTPURLResponse?, data: Data?, error: (any Error)?) throws -> SerializedObject
+    func serialize(request: URLRequest?, response: HTTPURLResponse?, data: Data?, error: any Error?) throws -> SerializedObject
 }
 
 /// The type to which all download response serializers must conform in order to serialize a response.
@@ -57,7 +57,7 @@ public protocol DownloadResponseSerializerProtocol<SerializedObject>: Sendable {
     ///
     /// - Returns:    The `SerializedObject`.
     /// - Throws:     Any `Error` produced during serialization.
-    func serializeDownload(request: URLRequest?, response: HTTPURLResponse?, fileURL: URL?, error: (any Error)?) throws -> SerializedObject
+    func serializeDownload(request: URLRequest?, response: HTTPURLResponse?, fileURL: URL?, error: any Error?) throws -> SerializedObject
 }
 
 /// A serializer that can handle both data and download responses.
@@ -153,7 +153,7 @@ extension ResponseSerializer {
 /// By default, any serializer declared to conform to both types will get file serialization for free, as it just feeds
 /// the data read from disk into the data response serializer.
 extension DownloadResponseSerializerProtocol where Self: DataResponseSerializerProtocol {
-    public func serializeDownload(request: URLRequest?, response: HTTPURLResponse?, fileURL: URL?, error: (any Error)?) throws -> Self.SerializedObject {
+    public func serializeDownload(request: URLRequest?, response: HTTPURLResponse?, fileURL: URL?, error: any Error?) throws -> Self.SerializedObject {
         guard error == nil else { throw error! }
 
         guard let fileURL else {
@@ -186,7 +186,7 @@ public struct URLResponseSerializer: DownloadResponseSerializerProtocol {
     public func serializeDownload(request: URLRequest?,
                                   response: HTTPURLResponse?,
                                   fileURL: URL?,
-                                  error: (any Error)?) throws -> URL {
+                                  error: any Error?) throws -> URL {
         guard error == nil else { throw error! }
 
         guard let url = fileURL else {
@@ -226,7 +226,7 @@ public final class DataResponseSerializer: ResponseSerializer {
         self.emptyRequestMethods = emptyRequestMethods
     }
 
-    public func serialize(request: URLRequest?, response: HTTPURLResponse?, data: Data?, error: (any Error)?) throws -> Data {
+    public func serialize(request: URLRequest?, response: HTTPURLResponse?, data: Data?, error: any Error?) throws -> Data {
         guard error == nil else { throw error! }
 
         guard var data, !data.isEmpty else {
@@ -294,7 +294,7 @@ public final class StringResponseSerializer: ResponseSerializer {
         self.emptyRequestMethods = emptyRequestMethods
     }
 
-    public func serialize(request: URLRequest?, response: HTTPURLResponse?, data: Data?, error: (any Error)?) throws -> String {
+    public func serialize(request: URLRequest?, response: HTTPURLResponse?, data: Data?, error: any Error?) throws -> String {
         guard error == nil else { throw error! }
 
         guard var data, !data.isEmpty else {
@@ -345,60 +345,6 @@ extension ResponseSerializer where Self == StringResponseSerializer {
                                  encoding: encoding,
                                  emptyResponseCodes: emptyResponseCodes,
                                  emptyRequestMethods: emptyRequestMethods)
-    }
-}
-
-// MARK: - JSON
-
-/// A `ResponseSerializer` that decodes the response data using `JSONSerialization`. By default, a request returning
-/// `nil` or no data is considered an error. However, if the request has an `HTTPMethod` or the response has an
-/// HTTP status code valid for empty responses, then an `NSNull` value is returned.
-///
-/// - Note: This serializer is deprecated and should not be used. Instead, create concrete types conforming to
-///         `Decodable` and use a `DecodableResponseSerializer`.
-@available(*, deprecated, message: "JSONResponseSerializer deprecated and will be removed in Alamofire 6. Use DecodableResponseSerializer instead.")
-public final class JSONResponseSerializer: ResponseSerializer {
-    public let dataPreprocessor: any DataPreprocessor
-    public let emptyResponseCodes: Set<Int>
-    public let emptyRequestMethods: Set<HTTPMethod>
-    /// `JSONSerialization.ReadingOptions` used when serializing a response.
-    public let options: JSONSerialization.ReadingOptions
-
-    /// Creates an instance with the provided values.
-    ///
-    /// - Parameters:
-    ///   - dataPreprocessor:    `DataPreprocessor` used to prepare the received `Data` for serialization.
-    ///   - emptyResponseCodes:  The HTTP response codes for which empty responses are allowed. `[204, 205]` by default.
-    ///   - emptyRequestMethods: The HTTP request methods for which empty responses are allowed. `[.head]` by default.
-    ///   - options:             The options to use. `.allowFragments` by default.
-    public init(dataPreprocessor: any DataPreprocessor = JSONResponseSerializer.defaultDataPreprocessor,
-                emptyResponseCodes: Set<Int> = JSONResponseSerializer.defaultEmptyResponseCodes,
-                emptyRequestMethods: Set<HTTPMethod> = JSONResponseSerializer.defaultEmptyRequestMethods,
-                options: JSONSerialization.ReadingOptions = .allowFragments) {
-        self.dataPreprocessor = dataPreprocessor
-        self.emptyResponseCodes = emptyResponseCodes
-        self.emptyRequestMethods = emptyRequestMethods
-        self.options = options
-    }
-
-    public func serialize(request: URLRequest?, response: HTTPURLResponse?, data: Data?, error: (any Error)?) throws -> Any {
-        guard error == nil else { throw error! }
-
-        guard var data, !data.isEmpty else {
-            guard emptyResponseAllowed(forRequest: request, response: response) else {
-                throw AFError.responseSerializationFailed(reason: .inputDataNilOrZeroLength)
-            }
-
-            return NSNull()
-        }
-
-        data = try dataPreprocessor.preprocess(data)
-
-        do {
-            return try JSONSerialization.jsonObject(with: data, options: options)
-        } catch {
-            throw AFError.responseSerializationFailed(reason: .jsonSerializationFailed(error: error))
-        }
     }
 }
 
@@ -483,7 +429,7 @@ public final class DecodableResponseSerializer<T: Decodable>: ResponseSerializer
         self.emptyRequestMethods = emptyRequestMethods
     }
 
-    public func serialize(request: URLRequest?, response: HTTPURLResponse?, data: Data?, error: (any Error)?) throws -> T {
+    public func serialize(request: URLRequest?, response: HTTPURLResponse?, data: Data?, error: any Error?) throws -> T {
         guard error == nil else { throw error! }
 
         guard var data, !data.isEmpty else {

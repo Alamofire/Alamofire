@@ -28,7 +28,6 @@ import Foundation
 
 // MARK: - Request Event Streams
 
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 extension Request {
     /// Creates a `StreamOf<Progress>` for the instance's upload progress.
     ///
@@ -115,7 +114,6 @@ extension Request {
 // MARK: - DataTask
 
 /// Value used to `await` a `DataResponse` and associated values.
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 public struct DataTask<Value>: Sendable where Value: Sendable {
     /// `DataResponse` produced by the `DataRequest` and its response handler.
     public var response: DataResponse<Value, AFError> {
@@ -170,7 +168,6 @@ public struct DataTask<Value>: Sendable where Value: Sendable {
     }
 }
 
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 extension DataRequest {
     /// Creates a `StreamOf<HTTPURLResponse>` for the instance's responses.
     ///
@@ -373,7 +370,6 @@ extension DataRequest {
 // MARK: - DownloadTask
 
 /// Value used to `await` a `DownloadResponse` and associated values.
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 public struct DownloadTask<Value>: Sendable where Value: Sendable {
     /// `DownloadResponse` produced by the `DownloadRequest` and its response handler.
     public var response: DownloadResponse<Value, AFError> {
@@ -428,7 +424,6 @@ public struct DownloadTask<Value>: Sendable where Value: Sendable {
     }
 }
 
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 extension DownloadRequest {
     /// Creates a `DownloadTask` to `await` a `Data` value.
     ///
@@ -583,7 +578,6 @@ extension DownloadRequest {
 
 // MARK: - DataStreamTask
 
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 public struct DataStreamTask: Sendable {
     // Type of created streams.
     public typealias Stream<Success, Failure: Error> = StreamOf<DataStreamRequest.Stream<Success, Failure>>
@@ -694,7 +688,6 @@ public struct DataStreamTask: Sendable {
     }
 }
 
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 extension DataStreamRequest {
     /// Creates a `StreamOf<HTTPURLResponse>` for the instance's responses.
     ///
@@ -768,7 +761,6 @@ extension DataStreamRequest {
 #if canImport(Darwin) && !canImport(FoundationNetworking) // Only Apple platforms support URLSessionWebSocketTask.
 // - MARK: WebSocketTask
 
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 @_spi(WebSocket) public struct WebSocketTask: Sendable {
     private let request: WebSocketRequest
 
@@ -891,7 +883,6 @@ extension DataStreamRequest {
     }
 }
 
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 extension WebSocketRequest {
     public func webSocketTask() -> WebSocketTask {
         WebSocketTask(request: self)
@@ -913,7 +904,6 @@ extension DispatchQueue {
 /// - Note: Like `AsyncStream`, `StreamOf` does not support multiple iteration. Multiple iteration may lead to lost
 ///         values or other misbehavior.
 ///
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 public struct StreamOf<Element>: AsyncSequence {
     public typealias AsyncIterator = Iterator
     public typealias BufferingPolicy = AsyncStream<Element>.Continuation.BufferingPolicy

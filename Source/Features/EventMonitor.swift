@@ -26,16 +26,16 @@ import Foundation
 
 /// Protocol outlining the lifetime events inside Alamofire. It includes both events received from the various
 /// `URLSession` delegate protocols as well as various events from the lifetime of `Request` and its subclasses.
+///
+/// Events are called synchronously, on whichever of Alamofire's internal queues produced them, so implementations
+/// must be thread safe and should return quickly. Perform expensive work by dispatching it elsewhere.
 public protocol EventMonitor: Sendable {
-    /// The `DispatchQueue` on which events will be called.
-    var queue: DispatchQueue { get }
-
     // MARK: - URLSession Events
 
     // MARK: URLSessionDelegate Events
 
     /// Event called during `URLSessionDelegate`'s `urlSession(_:didBecomeInvalidWithError:)` method.
-    func urlSession(_ session: URLSession, didBecomeInvalidWithError error: (any Error)?)
+    func urlSession(_ session: URLSession, didBecomeInvalidWithError error: any Error?)
 
     // MARK: URLSessionTaskDelegate Events
 
@@ -49,9 +49,6 @@ public protocol EventMonitor: Sendable {
                     totalBytesSent: Int64,
                     totalBytesExpectedToSend: Int64)
 
-    /// Event called during `URLSessionTaskDelegate`'s `urlSession(_:task:needNewBodyStream:)` method.
-    func urlSession(_ session: URLSession, taskNeedsNewBodyStream task: URLSessionTask)
-
     /// Event called during `URLSessionTaskDelegate`'s `urlSession(_:task:willPerformHTTPRedirection:newRequest:completionHandler:)` method.
     func urlSession(_ session: URLSession,
                     task: URLSessionTask,
@@ -62,7 +59,7 @@ public protocol EventMonitor: Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics)
 
     /// Event called during `URLSessionTaskDelegate`'s `urlSession(_:task:didCompleteWithError:)` method.
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?)
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: any Error?)
 
     /// Event called during `URLSessionTaskDelegate`'s `urlSession(_:taskIsWaitingForConnectivity:)` method.
     func urlSession(_ session: URLSession, taskIsWaitingForConnectivity task: URLSessionTask)
@@ -195,10 +192,6 @@ public protocol EventMonitor: Sendable {
     /// Event called when an `UploadRequest` failed to create its `Uploadable` value due to an error.
     func request(_ request: UploadRequest, didFailToCreateUploadableWithError error: AFError)
 
-    /// Event called when an `UploadRequest` provides the `InputStream` from its `Uploadable` value. This only occurs if
-    /// the `InputStream` does not wrap a `Data` value or file `URL`.
-    func request(_ request: UploadRequest, didProvideInputStream stream: InputStream)
-
     // MARK: DownloadRequest Events
 
     /// Event called when a `DownloadRequest`'s `URLSessionDownloadTask` finishes and the temporary file has been moved.
@@ -223,12 +216,9 @@ public protocol EventMonitor: Sendable {
 }
 
 extension EventMonitor {
-    /// The default queue on which `CompositeEventMonitor`s will call the `EventMonitor` methods. `.main` by default.
-    public var queue: DispatchQueue { .main }
-
     // MARK: Default Implementations
 
-    public func urlSession(_ session: URLSession, didBecomeInvalidWithError error: (any Error)?) {}
+    public func urlSession(_ session: URLSession, didBecomeInvalidWithError error: any Error?) {}
     public func urlSession(_ session: URLSession,
                            task: URLSessionTask,
                            didReceive challenge: URLAuthenticationChallenge) {}
@@ -237,7 +227,6 @@ extension EventMonitor {
                            didSendBodyData bytesSent: Int64,
                            totalBytesSent: Int64,
                            totalBytesExpectedToSend: Int64) {}
-    public func urlSession(_ session: URLSession, taskNeedsNewBodyStream task: URLSessionTask) {}
     public func urlSession(_ session: URLSession,
                            task: URLSessionTask,
                            willPerformHTTPRedirection response: HTTPURLResponse,
@@ -245,7 +234,7 @@ extension EventMonitor {
     public func urlSession(_ session: URLSession,
                            task: URLSessionTask,
                            didFinishCollecting metrics: URLSessionTaskMetrics) {}
-    public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {}
+    public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: any Error?) {}
     public func urlSession(_ session: URLSession, taskIsWaitingForConnectivity task: URLSessionTask) {}
     public func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse) {}
     public func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {}
@@ -299,7 +288,6 @@ extension EventMonitor {
     public func request<Value: Sendable>(_ request: DataStreamRequest, didParseStream result: Result<Value, AFError>) {}
     public func request(_ request: UploadRequest, didCreateUploadable uploadable: UploadRequest.Uploadable) {}
     public func request(_ request: UploadRequest, didFailToCreateUploadableWithError error: AFError) {}
-    public func request(_ request: UploadRequest, didProvideInputStream stream: InputStream) {}
     public func request(_ request: DownloadRequest, didFinishDownloadingUsing task: URLSessionTask, with result: Result<URL, AFError>) {}
     public func request(_ request: DownloadRequest, didCreateDestinationURL url: URL) {}
     public func request(_ request: DownloadRequest,
@@ -311,37 +299,25 @@ extension EventMonitor {
     public func request<Value: Sendable>(_ request: DownloadRequest, didParseResponse response: DownloadResponse<Value, AFError>) {}
 }
 
-/// An `EventMonitor` which can contain multiple `EventMonitor`s and calls their methods on their queues.
+/// An `EventMonitor` which can contain multiple `EventMonitor`s and calls their methods in order.
 public final class CompositeEventMonitor: EventMonitor {
-    public let queue: DispatchQueue
     /// Underlying `EventMonitor`s performed by the instance.
-    public var monitors: [any EventMonitor] {
-        _monitors.read(\.self)
+    public let monitors: [any EventMonitor]
+
+    /// Creates an instance from the provided `EventMonitor`s.
+    ///
+    /// - Parameter monitors: `EventMonitor`s performed.
+    init(monitors: [any EventMonitor]) {
+        self.monitors = monitors
     }
 
-    let _monitors: Protected<[any EventMonitor]>
-
-    /// Creates an instance from the provided `DispatchQueue` and `EventMonitor`s.
-    ///
-    /// - Parameters:
-    ///   - queue:    `DispatchQueue` on which the events will be called.
-    ///               `DispatchQueue(label: "org.alamofire.compositeEventMonitor")` by default.
-    ///   - monitors: `EventMonitor`s performed.
-    ///
-    init(queue: DispatchQueue = DispatchQueue(label: "org.alamofire.compositeEventMonitor"), monitors: [any EventMonitor]) {
-        self.queue = queue
-        _monitors = Protected(monitors)
-    }
-
-    func performEvent(_ event: @Sendable @escaping (any EventMonitor) -> Void) {
-        _monitors.read { monitors in
-            for monitor in monitors {
-                monitor.queue.async { event(monitor) }
-            }
+    func performEvent(_ event: (any EventMonitor) -> Void) {
+        for monitor in monitors {
+            event(monitor)
         }
     }
 
-    public func urlSession(_ session: URLSession, didBecomeInvalidWithError error: (any Error)?) {
+    public func urlSession(_ session: URLSession, didBecomeInvalidWithError error: any Error?) {
         performEvent { $0.urlSession(session, didBecomeInvalidWithError: error) }
     }
 
@@ -365,12 +341,6 @@ public final class CompositeEventMonitor: EventMonitor {
         }
     }
 
-    public func urlSession(_ session: URLSession, taskNeedsNewBodyStream task: URLSessionTask) {
-        performEvent {
-            $0.urlSession(session, taskNeedsNewBodyStream: task)
-        }
-    }
-
     public func urlSession(_ session: URLSession,
                            task: URLSessionTask,
                            willPerformHTTPRedirection response: HTTPURLResponse,
@@ -387,11 +357,10 @@ public final class CompositeEventMonitor: EventMonitor {
         performEvent { $0.urlSession(session, task: task, didFinishCollecting: metrics) }
     }
 
-    public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+    public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: any Error?) {
         performEvent { $0.urlSession(session, task: task, didCompleteWithError: error) }
     }
 
-    @available(macOS 10.13, iOS 11.0, tvOS 11.0, watchOS 4.0, *)
     public func urlSession(_ session: URLSession, taskIsWaitingForConnectivity task: URLSessionTask) {
         performEvent { $0.urlSession(session, taskIsWaitingForConnectivity: task) }
     }
@@ -554,10 +523,6 @@ public final class CompositeEventMonitor: EventMonitor {
         performEvent { $0.request(request, didFailToCreateUploadableWithError: error) }
     }
 
-    public func request(_ request: UploadRequest, didProvideInputStream stream: InputStream) {
-        performEvent { $0.request(request, didProvideInputStream: stream) }
-    }
-
     public func request(_ request: DownloadRequest, didFinishDownloadingUsing task: URLSessionTask, with result: Result<URL, AFError>) {
         performEvent { $0.request(request, didFinishDownloadingUsing: task, with: result) }
     }
@@ -590,16 +555,13 @@ public final class CompositeEventMonitor: EventMonitor {
 /// `EventMonitor` that allows optional closures to be set to receive events.
 open class ClosureEventMonitor: EventMonitor, @unchecked Sendable {
     /// Closure called on the `urlSession(_:didBecomeInvalidWithError:)` event.
-    open var sessionDidBecomeInvalidWithError: ((URLSession, (any Error)?) -> Void)?
+    open var sessionDidBecomeInvalidWithError: ((URLSession, any Error?) -> Void)?
 
     /// Closure called on the `urlSession(_:task:didReceive:completionHandler:)`.
     open var taskDidReceiveChallenge: ((URLSession, URLSessionTask, URLAuthenticationChallenge) -> Void)?
 
     /// Closure that receives `urlSession(_:task:didSendBodyData:totalBytesSent:totalBytesExpectedToSend:)` event.
     open var taskDidSendBodyData: ((URLSession, URLSessionTask, Int64, Int64, Int64) -> Void)?
-
-    /// Closure called on the `urlSession(_:task:needNewBodyStream:)` event.
-    open var taskNeedNewBodyStream: ((URLSession, URLSessionTask) -> Void)?
 
     /// Closure called on the `urlSession(_:task:willPerformHTTPRedirection:newRequest:completionHandler:)` event.
     open var taskWillPerformHTTPRedirection: ((URLSession, URLSessionTask, HTTPURLResponse, URLRequest) -> Void)?
@@ -608,7 +570,7 @@ open class ClosureEventMonitor: EventMonitor, @unchecked Sendable {
     open var taskDidFinishCollectingMetrics: ((URLSession, URLSessionTask, URLSessionTaskMetrics) -> Void)?
 
     /// Closure called on the `urlSession(_:task:didCompleteWithError:)` event.
-    open var taskDidComplete: ((URLSession, URLSessionTask, (any Error)?) -> Void)?
+    open var taskDidComplete: ((URLSession, URLSessionTask, any Error?) -> Void)?
 
     /// Closure called on the `urlSession(_:taskIsWaitingForConnectivity:)` event.
     open var taskIsWaitingForConnectivity: ((URLSession, URLSessionTask) -> Void)?
@@ -700,9 +662,6 @@ open class ClosureEventMonitor: EventMonitor, @unchecked Sendable {
     /// Closure called on the `request(_:didFailToCreateUploadableWithError:)` event.
     open var requestDidFailToCreateUploadableWithError: ((UploadRequest, AFError) -> Void)?
 
-    /// Closure called on the `request(_:didProvideInputStream:)` event.
-    open var requestDidProvideInputStream: ((UploadRequest, InputStream) -> Void)?
-
     /// Closure called on the `request(_:didFinishDownloadingUsing:with:)` event.
     open var requestDidFinishDownloadingUsingTaskWithResult: ((DownloadRequest, URLSessionTask, Result<URL, AFError>) -> Void)?
 
@@ -715,16 +674,10 @@ open class ClosureEventMonitor: EventMonitor, @unchecked Sendable {
     /// Closure called on the `request(_:didParseResponse:)` event.
     open var requestDidParseDownloadResponse: ((DownloadRequest, DownloadResponse<URL?, AFError>) -> Void)?
 
-    public let queue: DispatchQueue
+    /// Creates an instance.
+    public init() {}
 
-    /// Creates an instance using the provided queue.
-    ///
-    /// - Parameter queue: `DispatchQueue` on which events will fired. `.main` by default.
-    public init(queue: DispatchQueue = .main) {
-        self.queue = queue
-    }
-
-    open func urlSession(_ session: URLSession, didBecomeInvalidWithError error: (any Error)?) {
+    open func urlSession(_ session: URLSession, didBecomeInvalidWithError error: any Error?) {
         sessionDidBecomeInvalidWithError?(session, error)
     }
 
@@ -740,10 +693,6 @@ open class ClosureEventMonitor: EventMonitor, @unchecked Sendable {
         taskDidSendBodyData?(session, task, bytesSent, totalBytesSent, totalBytesExpectedToSend)
     }
 
-    open func urlSession(_ session: URLSession, taskNeedsNewBodyStream task: URLSessionTask) {
-        taskNeedNewBodyStream?(session, task)
-    }
-
     open func urlSession(_ session: URLSession,
                          task: URLSessionTask,
                          willPerformHTTPRedirection response: HTTPURLResponse,
@@ -755,11 +704,10 @@ open class ClosureEventMonitor: EventMonitor, @unchecked Sendable {
         taskDidFinishCollectingMetrics?(session, task, metrics)
     }
 
-    open func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+    open func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: any Error?) {
         taskDidComplete?(session, task, error)
     }
 
-    @available(macOS 10.13, iOS 11.0, tvOS 11.0, watchOS 4.0, *)
     open func urlSession(_ session: URLSession, taskIsWaitingForConnectivity task: URLSessionTask) {
         taskIsWaitingForConnectivity?(session, task)
     }
@@ -887,10 +835,6 @@ open class ClosureEventMonitor: EventMonitor, @unchecked Sendable {
 
     open func request(_ request: UploadRequest, didFailToCreateUploadableWithError error: AFError) {
         requestDidFailToCreateUploadableWithError?(request, error)
-    }
-
-    open func request(_ request: UploadRequest, didProvideInputStream stream: InputStream) {
-        requestDidProvideInputStream?(request, stream)
     }
 
     open func request(_ request: DownloadRequest, didFinishDownloadingUsing task: URLSessionTask, with result: Result<URL, AFError>) {

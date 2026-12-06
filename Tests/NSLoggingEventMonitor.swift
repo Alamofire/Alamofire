@@ -26,11 +26,9 @@ import Alamofire
 import Foundation
 
 public final class NSLoggingEventMonitor: EventMonitor {
-    public let queue = DispatchQueue(label: "org.alamofire.nsLoggingEventMonitorQueue")
-
     public init() {}
 
-    public func urlSession(_ session: URLSession, didBecomeInvalidWithError error: (any Error)?) {
+    public func urlSession(_ session: URLSession, didBecomeInvalidWithError error: any Error?) {
         NSLog("%@", "URLSession: \(session), didBecomeInvalidWithError: \(error?.localizedDescription ?? "None")")
     }
 
@@ -46,10 +44,6 @@ public final class NSLoggingEventMonitor: EventMonitor {
         NSLog("%@", "URLSession: \(session), task: \(task), didSendBodyData: \(bytesSent), totalBytesSent: \(totalBytesSent), totalBytesExpectedToSent: \(totalBytesExpectedToSend)")
     }
 
-    public func urlSession(_ session: URLSession, taskNeedsNewBodyStream task: URLSessionTask) {
-        NSLog("%@", "URLSession: \(session), taskNeedsNewBodyStream: \(task)")
-    }
-
     public func urlSession(_ session: URLSession,
                            task: URLSessionTask,
                            willPerformHTTPRedirection response: HTTPURLResponse,
@@ -61,7 +55,7 @@ public final class NSLoggingEventMonitor: EventMonitor {
         NSLog("%@", "URLSession: \(session), task: \(task), didFinishCollecting: \(metrics)")
     }
 
-    public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+    public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: any Error?) {
         NSLog("%@", "URLSession: \(session), task: \(task), didCompleteWithError: \(error?.localizedDescription ?? "None")")
     }
 
@@ -202,10 +196,6 @@ public final class NSLoggingEventMonitor: EventMonitor {
 
     public func request(_ request: UploadRequest, didFailToCreateUploadableWithError error: AFError) {
         NSLog("%@", "Request: \(request), didFailToCreateUploadableWithError: \(error)")
-    }
-
-    public func request(_ request: UploadRequest, didProvideInputStream stream: InputStream) {
-        NSLog("%@", "Request: \(request), didProvideInputStream: \(stream)")
     }
 
     public func request(_ request: DownloadRequest, didFinishDownloadingUsing task: URLSessionTask, with result: Result<URL, AFError>) {

@@ -46,7 +46,6 @@
     - [Streaming `Data`](#streaming-data)
     - [Streaming `String`s](#streaming-strings)
     - [Streaming `Decodable` Values](#streaming-decodable-values)
-    - [Producing an `InputStream`](#producing-an-inputstream)
   + [Statistical Metrics](#statistical-metrics)
     - [`URLSessionTaskMetrics`](#urlsessiontaskmetrics)
   + [cURL Command Output](#curl-command-output)
@@ -87,8 +86,6 @@ open func request<Parameters: Encodable & Sendable>(_ convertible: any URLConver
                                                     requestModifier: RequestModifier? = nil) -> DataRequest
 ```
 This method creates a `DataRequest` while allowing the composition of requests from individual components, such as the `method` and `headers`, while also allowing per-request `RequestInterceptor`s and `Encodable` parameters.
-
-> There are additional methods that allow you to make requests using `Parameters` dictionaries and `ParameterEncoding` types. This API is no longer recommended and will eventually be deprecated and removed from Alamofire.
 
 The second version of this API is much simpler:
 
@@ -216,7 +213,7 @@ Internally, `URLEncodedFormParameterEncoder` uses `URLEncodedFormEncoder` to per
 let parameters = ["foo": "bar"]
 
 // All three of these calls are equivalent
-AF.request("https://httpbin.org/get", parameters: parameters) // encoding defaults to `URLEncoding.default`
+AF.request("https://httpbin.org/get", parameters: parameters) // encoder defaults to `URLEncodedFormParameterEncoder.default`
 AF.request("https://httpbin.org/get", parameters: parameters, encoder: URLEncodedFormParameterEncoder.default)
 AF.request("https://httpbin.org/get", parameters: parameters, encoder: URLEncodedFormParameterEncoder(destination: .methodDependent))
 
@@ -788,8 +785,6 @@ In addition to the `cancel()` API that all `Request` classes have, `DownloadRequ
 
 If a `DownloadRequest` is canceled or interrupted, the underlying `URLSessionDownloadTask` *may* generate resume data. If this happens, the resume data can be re-used to restart the `DownloadRequest` where it left off. 
 
-> **IMPORTANT:** On some versions of all Apple platforms (iOS 10 - 10.2, macOS 10.12 - 10.12.2, tvOS 10 - 10.1, watchOS 3 - 3.1.1), `resumeData` is broken on background `URLSessionConfiguration`s. There's an underlying bug in the `resumeData` generation logic where the data is written incorrectly and will always fail to resume the download. For more information about the bug and possible workarounds, please see this [Stack Overflow post](https://stackoverflow.com/a/39347461/1342462).
-
 ```swift
 var resumeData: Data!
 
@@ -813,7 +808,7 @@ AF.download(resumingWith: resumeData).responseData { response in
 
 ### Uploading Data to a Server
 
-When sending relatively small amounts of data to a server using JSON or URL encoded parameters, the `request()` APIs are usually sufficient. If you need to send much larger amounts of data from `Data` in memory, a file `URL`, or an `InputStream`, then the `upload()` APIs are what you want to use.
+When sending relatively small amounts of data to a server using JSON or URL encoded parameters, the `request()` APIs are usually sufficient. If you need to send much larger amounts of data from `Data` in memory or a file `URL`, then the `upload()` APIs are what you want to use.
 
 #### Uploading Data
 
@@ -992,24 +987,6 @@ AF.streamRequest(...).responseStreamDecodable(of: SomeType.self) { stream in
         print(completion)
     }
 }
-```
-
-#### Producing an `InputStream`
-
-In addition to handling incoming `Data` using `StreamHandler` closures, `DataStreamRequest` can produce an `InputStream` value which can be used to read bytes as they arrive.
-
-```swift
-func asInputStream(bufferSize: Int = 1024) -> InputStream
-```
-
-`InputStream`s produced in this manner must have `open()` called before reading can start, or be passed to an API that opens the stream automatically. Once returned from this method, it's the caller's responsibility to keep the `InputStream` value alive and to call `close()` after reading is complete.
-
-```swift
-let inputStream = AF.streamRequest(...)
-    .responseStream { output in
-        ...
-    }
-    .asInputStream()
 ```
 
 #### Cancellation

@@ -30,7 +30,6 @@ import Testing
 @Suite(.storesInstances)
 struct ProtectedTests {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func protectedValuesAreAccessedSafely() async {
         // Given
         let initialValue = "value"
@@ -47,7 +46,6 @@ struct ProtectedTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func protectedAPIIsSafe() async {
         // Given
         let initialValue = "value"
@@ -69,7 +67,6 @@ struct ProtectedWrapperTests {
     let value = Protected("value")
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func wrappedValuesAreAccessedSafely() async {
         // Given
         let initialValue = value.read { $0 }
@@ -115,7 +112,6 @@ struct ProtectedHighContentionTests {
     let stringContainerRead = Protected(StringContainerReadState())
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func concurrentReadWriteBlocks() async {
         // Given
         let totalWrites = 4000

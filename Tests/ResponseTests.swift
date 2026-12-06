@@ -29,7 +29,6 @@ import Testing
 @Suite(.storesInstances)
 struct ResponseTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func responseReturnsSuccessResultWithValidData() async {
         // Given
         let session = stored(Session.independent())
@@ -54,7 +53,6 @@ struct ResponseTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func responseReturnsFailureResultWithOptionalDataAndError() async {
         // Given
         let session = stored(Session.independent())
@@ -86,7 +84,6 @@ struct ResponseTestCase {
 @Suite(.storesInstances)
 struct ResponseDataTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func responseDataReturnsSuccessResultWithValidData() async {
         // Given
         let session = stored(Session.independent())
@@ -112,7 +109,6 @@ struct ResponseDataTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func responseDataReturnsFailureResultWithOptionalDataAndError() async {
         // Given
         let session = stored(Session.independent())
@@ -144,7 +140,6 @@ struct ResponseDataTestCase {
 @Suite(.storesInstances)
 struct ResponseStringTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func responseStringReturnsSuccessResultWithValidString() async {
         // Given
         let session = stored(Session.independent())
@@ -170,7 +165,6 @@ struct ResponseStringTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func responseStringReturnsFailureResultWithOptionalDataAndError() async {
         // Given
         let session = stored(Session.independent())
@@ -200,133 +194,8 @@ struct ResponseStringTestCase {
 // MARK: -
 
 @Suite(.storesInstances)
-struct ResponseJSONTestCase {
-    @Test
-    @available(*, deprecated)
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
-    func responseJSONReturnsSuccessResultWithValidJSON() async {
-        // Given
-        let session = stored(Session.independent())
-        let expectation = Completion("request should succeed")
-
-        let response = Capture<JSONResponseSummary?>()
-
-        // When
-        session.request(.default, parameters: ["foo": "bar"]).responseJSON { resp in
-            response.value = JSONResponseSummary(resp)
-            expectation.complete()
-        }
-
-        await expectation.wait()
-
-        // Then
-        #expect(response.request != nil)
-        #expect(response.response != nil)
-        #expect(response.data != nil)
-        #expect(response.data != nil)
-        #expect(response.isSuccess == true)
-        #expect(response.metrics != nil)
-    }
-
-    @Test
-    @available(*, deprecated)
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
-    func responseStringReturnsFailureResultWithOptionalDataAndError() async {
-        // Given
-        let session = stored(Session.independent())
-        let urlString = String.invalidURL
-        let expectation = Completion("request should fail")
-
-        let response = Capture<JSONResponseSummary?>()
-
-        // When
-        session.request(urlString, parameters: ["foo": "bar"]).responseJSON { resp in
-            response.value = JSONResponseSummary(resp)
-            expectation.complete()
-        }
-
-        await expectation.wait()
-
-        // Then
-        #expect(response.request != nil)
-        #expect(response.response == nil)
-        #expect(response.data == nil)
-        #expect(response.isFailure == true)
-        #expect(response.error?.isSessionTaskError == true)
-        #expect(response.metrics != nil)
-    }
-
-    @Test
-    @available(*, deprecated)
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
-    func responseJSONReturnsSuccessResultForGETRequest() async {
-        // Given
-        let session = stored(Session.independent())
-        let expectation = Completion("request should succeed")
-
-        let response = Capture<JSONResponseSummary?>()
-
-        // When
-        session.request(.default, parameters: ["foo": "bar"]).responseJSON { resp in
-            response.value = JSONResponseSummary(resp)
-            expectation.complete()
-        }
-
-        await expectation.wait()
-
-        // Then
-        #expect(response.request != nil)
-        #expect(response.response != nil)
-        #expect(response.data != nil)
-        #expect(response.data != nil)
-        #expect(response.isSuccess == true)
-        #expect(response.metrics != nil)
-
-        if let args = response.stringDictionaries?["args"] {
-            #expect(args == ["foo": "bar"], "args should match parameters")
-        } else {
-            Issue.record("args should not be nil")
-        }
-    }
-
-    @Test
-    @available(*, deprecated)
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
-    func responseJSONReturnsSuccessResultForPOSTRequest() async {
-        // Given
-        let session = stored(Session.independent())
-        let expectation = Completion("request should succeed")
-
-        let response = Capture<JSONResponseSummary?>()
-
-        // When
-        session.request(.method(.post), parameters: ["foo": "bar"]).responseJSON { resp in
-            response.value = JSONResponseSummary(resp)
-            expectation.complete()
-        }
-
-        await expectation.wait()
-
-        // Then
-        #expect(response.request != nil)
-        #expect(response.response != nil)
-        #expect(response.data != nil)
-        #expect(response.data != nil)
-        #expect(response.isSuccess == true)
-        #expect(response.metrics != nil)
-
-        if let form = response.stringDictionaries?["form"] {
-            #expect(form == ["foo": "bar"], "form should match parameters")
-        } else {
-            Issue.record("form should not be nil")
-        }
-    }
-}
-
-@Suite(.storesInstances)
 struct ResponseJSONDecodableTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func responseDecodableReturnsSuccessResultWithValidJSON() async {
         // Given
         let session = stored(Session.independent())
@@ -336,7 +205,7 @@ struct ResponseJSONDecodableTestCase {
         let response = Capture<DataResponse<TestResponse, AFError>?>()
 
         // When
-        session.request(url, parameters: [:]).responseDecodable(of: TestResponse.self) { resp in
+        session.request(url).responseDecodable(of: TestResponse.self) { resp in
             response.value = resp
             expectation.complete()
         }
@@ -353,7 +222,6 @@ struct ResponseJSONDecodableTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func responseDecodableWithPassedTypeReturnsSuccessResultWithValidJSON() async {
         // Given
         let session = stored(Session.independent())
@@ -363,7 +231,7 @@ struct ResponseJSONDecodableTestCase {
         let response = Capture<DataResponse<TestResponse, AFError>?>()
 
         // When
-        session.request(url, parameters: [:]).responseDecodable(of: TestResponse.self) {
+        session.request(url).responseDecodable(of: TestResponse.self) {
             response.value = $0
             expectation.complete()
         }
@@ -380,7 +248,6 @@ struct ResponseJSONDecodableTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func responseStringReturnsFailureResultWithOptionalDataAndError() async {
         // Given
         let session = stored(Session.independent())
@@ -390,7 +257,7 @@ struct ResponseJSONDecodableTestCase {
         let response = Capture<DataResponse<TestResponse, AFError>?>()
 
         // When
-        session.request(urlString, parameters: [:]).responseDecodable(of: TestResponse.self) { resp in
+        session.request(urlString).responseDecodable(of: TestResponse.self) { resp in
             response.value = resp
             expectation.complete()
         }
@@ -412,7 +279,6 @@ struct ResponseJSONDecodableTestCase {
 @Suite(.storesInstances)
 struct ResponseMapTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func mapTransformsSuccessValue() async {
         // Given
         let session = stored(Session.independent())
@@ -441,7 +307,6 @@ struct ResponseMapTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func mapPreservesFailureError() async {
         // Given
         let session = stored(Session.independent())
@@ -473,7 +338,6 @@ struct ResponseMapTestCase {
 @Suite(.storesInstances)
 struct ResponseTryMapTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func tryMapTransformsSuccessValue() async {
         // Given
         let session = stored(Session.independent())
@@ -502,7 +366,6 @@ struct ResponseTryMapTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func tryMapCatchesTransformationError() async {
         // Given
         let session = stored(Session.independent())
@@ -539,7 +402,6 @@ struct ResponseTryMapTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func tryMapPreservesFailureError() async {
         // Given
         let session = stored(Session.independent())
@@ -583,7 +445,6 @@ enum TransformationError: Error {
 @Suite(.storesInstances)
 struct ResponseMapErrorTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func mapErrorTransformsFailureValue() async {
         // Given
         let session = stored(Session.independent())
@@ -614,7 +475,6 @@ struct ResponseMapErrorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func mapErrorPreservesSuccessValue() async {
         // Given
         let session = stored(Session.independent())
@@ -644,7 +504,6 @@ struct ResponseMapErrorTestCase {
 @Suite(.storesInstances)
 struct ResponseTryMapErrorTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func tryMapErrorPreservesSuccessValue() async {
         // Given
         let session = stored(Session.independent())
@@ -669,7 +528,6 @@ struct ResponseTryMapErrorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func tryMapErrorCatchesTransformationError() async {
         // Given
         let session = stored(Session.independent())
@@ -702,7 +560,6 @@ struct ResponseTryMapErrorTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func tryMapErrorTransformsError() async {
         // Given
         let session = stored(Session.independent())
@@ -725,54 +582,5 @@ struct ResponseTryMapErrorTestCase {
         #expect(response.data == nil)
         #expect(response.result?.isFailure == true)
         #expect(response.metrics != nil)
-    }
-}
-
-/// What the `responseJSON` tests check about a response.
-///
-/// In Swift 6 mode, code can't use a `DataResponse<Any, AFError>`, since `DataResponse` requires a `Sendable` value. So
-/// the handlers pass the response along as `Any`, and `DataResponse`'s generic conformance to
-/// `JSONResponseSummarizing` copies these parts out of it.
-private struct JSONResponseSummary: Sendable {
-    let request: URLRequest?
-    let response: HTTPURLResponse?
-    let data: Data?
-    let metrics: URLSessionTaskMetrics?
-    let isSuccess: Bool
-    let isFailure: Bool
-    let error: AFError?
-    /// The top-level values of a JSON object that are string dictionaries, such as Firewalk's "args" and "form".
-    let stringDictionaries: [String: [String: String]]?
-
-    /// Summarizes `response`, a `DataResponse` from `responseJSON`, or returns `nil` for anything else.
-    init?(_ response: Any) {
-        guard let summary = (response as? any JSONResponseSummarizing)?.jsonSummary else { return nil }
-
-        self = summary
-    }
-
-    init(request: URLRequest?,
-         response: HTTPURLResponse?,
-         data: Data?,
-         metrics: URLSessionTaskMetrics?,
-         result: Result<Any, AFError>) {
-        self.request = request
-        self.response = response
-        self.data = data
-        self.metrics = metrics
-        isSuccess = result.isSuccess
-        isFailure = result.isFailure
-        error = result.failure
-        stringDictionaries = (result.success as? [String: Any])?.compactMapValues { $0 as? [String: String] }
-    }
-}
-
-private protocol JSONResponseSummarizing {
-    var jsonSummary: JSONResponseSummary { get }
-}
-
-extension DataResponse: JSONResponseSummarizing where Failure == AFError {
-    fileprivate var jsonSummary: JSONResponseSummary {
-        JSONResponseSummary(request: request, response: response, data: data, metrics: metrics, result: result.map { $0 as Any })
     }
 }

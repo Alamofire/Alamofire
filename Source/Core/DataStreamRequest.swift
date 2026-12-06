@@ -87,8 +87,6 @@ public final class DataStreamRequest: Request, @unchecked Sendable {
 
     /// Internal mutable state specific to this type.
     struct StreamMutableState {
-        /// `OutputStream` bound to the `InputStream` produced by `asInputStream`, if it has been called.
-        var outputStream: OutputStream?
         /// Stream closures called as `Data` is received.
         var streams: [@Sendable (_ data: Data) -> Void] = []
         /// Number of currently executing streams. Used to ensure completions are only fired after all streams are
@@ -127,8 +125,8 @@ public final class DataStreamRequest: Request, @unchecked Sendable {
          automaticallyCancelOnStreamError: Bool,
          underlyingQueue: DispatchQueue,
          serializationQueue: DispatchQueue,
-         eventMonitor: (any EventMonitor)?,
-         interceptor: (any RequestInterceptor)?,
+         eventMonitor: any EventMonitor?,
+         interceptor: any RequestInterceptor?,
          shouldAutomaticallyResume: Bool?,
          delegate: any RequestDelegate) {
         self.convertible = convertible
@@ -148,26 +146,8 @@ public final class DataStreamRequest: Request, @unchecked Sendable {
         return session.dataTask(with: copiedRequest)
     }
 
-    override func finish(error: AFError? = nil) {
-        streamMutableState.write { state in
-            state.outputStream?.close()
-        }
-
-        super.finish(error: error)
-    }
-
     func didReceive(data: Data) {
         streamMutableState.write { state in
-            #if !canImport(FoundationNetworking) // If we not using swift-corelibs-foundation.
-            if let stream = state.outputStream {
-                underlyingQueue.async {
-                    // Ensure we can write, as the stream may have been closed while this was enqueued.
-                    guard stream.hasSpaceAvailable else { return }
-                    var bytes = Array(data)
-                    stream.write(&bytes, maxLength: bytes.count)
-                }
-            }
-            #endif
             state.numberOfExecutingStreams += state.streams.count
             underlyingQueue.async { [streams = state.streams] in streams.forEach { $0(data) } }
         }
@@ -220,31 +200,6 @@ public final class DataStreamRequest: Request, @unchecked Sendable {
 
         return self
     }
-
-    #if !canImport(FoundationNetworking) // If we not using swift-corelibs-foundation.
-    /// Produces an `InputStream` that receives the `Data` received by the instance.
-    ///
-    /// - Note: The `InputStream` produced by this method must have `open()` called before being able to read `Data`.
-    ///         Additionally, this method will automatically call `resume()` on the instance, regardless of whether or
-    ///         not the creating session has `startRequestsImmediately` set to `true`.
-    ///
-    /// - Parameter bufferSize: Size, in bytes, of the buffer between the `OutputStream` and `InputStream`.
-    ///
-    /// - Returns:              The `InputStream` bound to the internal `OutboundStream`.
-    public func asInputStream(bufferSize: Int = 1024) -> InputStream? {
-        defer { resume() }
-
-        var inputStream: InputStream?
-        streamMutableState.write { state in
-            Foundation.Stream.getBoundStreams(withBufferSize: bufferSize,
-                                              inputStream: &inputStream,
-                                              outputStream: &state.outputStream)
-            state.outputStream?.open()
-        }
-
-        return inputStream
-    }
-    #endif
 
     /// Sets a closure called whenever the `DataRequest` produces an `HTTPURLResponse` and providing a completion
     /// handler to return a `ResponseDisposition` value.

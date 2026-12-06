@@ -248,33 +248,18 @@ struct Endpoint {
     static let upload: Endpoint = .init(path: .upload, method: .post, headers: [.contentType("application/octet-stream")])
 
     #if canImport(Darwin) && !canImport(FoundationNetworking)
-    static var defaultCloseDelay: Int64 {
-        if #available(macOS 12, iOS 15, tvOS 15, watchOS 8, *) {
-            0
-        } else if #available(macOS 11.3, iOS 14.5, tvOS 14.5, watchOS 7.4, *) {
-            // iOS 14.5 to 14.7 have a bug where immediate connection closure will drop messages, so delay close by 60
-            // milliseconds.
-            60
-        } else {
-            0
-        }
-    }
-
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
-    static func websocket(closeCode: URLSessionWebSocketTask.CloseCode = .normalClosure, closeDelay: Int64 = defaultCloseDelay) -> Endpoint {
+    static func websocket(closeCode: URLSessionWebSocketTask.CloseCode = .normalClosure, closeDelay: Int64 = 0) -> Endpoint {
         Endpoint(path: .websocket, queryItems: [.init(name: "closeCode", value: "\(closeCode.rawValue)"),
                                                 .init(name: "closeDelay", value: "\(closeDelay)")])
     }
 
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     static func websocketCount(_ count: Int = 2,
                                closeCode: URLSessionWebSocketTask.CloseCode = .normalClosure,
-                               closeDelay: Int64 = defaultCloseDelay) -> Endpoint {
+                               closeDelay: Int64 = 0) -> Endpoint {
         Endpoint(path: .websocketCount(count), queryItems: [.init(name: "closeCode", value: "\(closeCode.rawValue)"),
                                                             .init(name: "closeDelay", value: "\(closeDelay)")])
     }
 
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     static let websocketEcho = Endpoint(path: .websocketEcho)
 
     static func websocketPings(count: Int = 5) -> Endpoint {
@@ -360,16 +345,12 @@ extension URLRequestConvertible where Self == EndpointSequence {
 
 extension Session {
     func request(_ endpoint: Endpoint,
-                 parameters: Parameters? = nil,
-                 encoding: any ParameterEncoding = URLEncoding.default,
                  headers: HTTPHeaders? = nil,
-                 interceptor: (any RequestInterceptor)? = nil,
+                 interceptor: any RequestInterceptor? = nil,
                  shouldAutomaticallyResume: Bool? = nil,
                  requestModifier: RequestModifier? = nil) -> DataRequest {
         request(endpoint as (any URLConvertible),
                 method: endpoint.method,
-                parameters: parameters,
-                encoding: encoding,
                 headers: headers,
                 interceptor: interceptor,
                 shouldAutomaticallyResume: shouldAutomaticallyResume,
@@ -380,7 +361,7 @@ extension Session {
                                                    parameters: Parameters? = nil,
                                                    encoder: any ParameterEncoder = URLEncodedFormParameterEncoder.default,
                                                    headers: HTTPHeaders? = nil,
-                                                   interceptor: (any RequestInterceptor)? = nil,
+                                                   interceptor: any RequestInterceptor? = nil,
                                                    shouldAutomaticallyResume: Bool? = nil,
                                                    requestModifier: RequestModifier? = nil) -> DataRequest {
         request(endpoint as (any URLConvertible),
@@ -393,14 +374,14 @@ extension Session {
                 requestModifier: requestModifier)
     }
 
-    func request(_ endpoint: Endpoint, interceptor: (any RequestInterceptor)? = nil) -> DataRequest {
+    func request(_ endpoint: Endpoint, interceptor: any RequestInterceptor? = nil) -> DataRequest {
         request(endpoint as (any URLRequestConvertible), interceptor: interceptor)
     }
 
     func streamRequest(_ endpoint: Endpoint,
                        headers: HTTPHeaders? = nil,
                        automaticallyCancelOnStreamError: Bool = false,
-                       interceptor: (any RequestInterceptor)? = nil,
+                       interceptor: any RequestInterceptor? = nil,
                        shouldAutomaticallyResume: Bool? = nil,
                        requestModifier: RequestModifier? = nil) -> DataStreamRequest {
         streamRequest(endpoint as (any URLConvertible),
@@ -414,7 +395,7 @@ extension Session {
 
     func streamRequest(_ endpoint: Endpoint,
                        automaticallyCancelOnStreamError: Bool = false,
-                       interceptor: (any RequestInterceptor)? = nil,
+                       interceptor: any RequestInterceptor? = nil,
                        shouldAutomaticallyResume: Bool? = nil) -> DataStreamRequest {
         streamRequest(endpoint as (any URLRequestConvertible),
                       automaticallyCancelOnStreamError: automaticallyCancelOnStreamError,
@@ -426,7 +407,7 @@ extension Session {
                                                     parameters: Parameters? = nil,
                                                     encoder: any ParameterEncoder = URLEncodedFormParameterEncoder.default,
                                                     headers: HTTPHeaders? = nil,
-                                                    interceptor: (any RequestInterceptor)? = nil,
+                                                    interceptor: any RequestInterceptor? = nil,
                                                     shouldAutomaticallyResume: Bool? = nil,
                                                     requestModifier: RequestModifier? = nil,
                                                     to destination: DownloadRequest.Destination? = nil) -> DownloadRequest {
@@ -442,17 +423,13 @@ extension Session {
     }
 
     func download(_ endpoint: Endpoint,
-                  parameters: Parameters? = nil,
-                  encoding: any ParameterEncoding = URLEncoding.default,
                   headers: HTTPHeaders? = nil,
-                  interceptor: (any RequestInterceptor)? = nil,
+                  interceptor: any RequestInterceptor? = nil,
                   shouldAutomaticallyResume: Bool? = nil,
                   requestModifier: RequestModifier? = nil,
                   to destination: DownloadRequest.Destination? = nil) -> DownloadRequest {
         download(endpoint as (any URLConvertible),
                  method: endpoint.method,
-                 parameters: parameters,
-                 encoding: encoding,
                  headers: headers,
                  interceptor: interceptor,
                  shouldAutomaticallyResume: shouldAutomaticallyResume,
@@ -461,7 +438,7 @@ extension Session {
     }
 
     func download(_ endpoint: Endpoint,
-                  interceptor: (any RequestInterceptor)? = nil,
+                  interceptor: any RequestInterceptor? = nil,
                   shouldAutomaticallyResume: Bool? = nil,
                   to destination: DownloadRequest.Destination? = nil) -> DownloadRequest {
         download(endpoint as (any URLRequestConvertible),
@@ -473,7 +450,7 @@ extension Session {
     func upload(_ data: Data,
                 to endpoint: Endpoint,
                 headers: HTTPHeaders? = nil,
-                interceptor: (any RequestInterceptor)? = nil,
+                interceptor: any RequestInterceptor? = nil,
                 shouldAutomaticallyResume: Bool? = nil,
                 fileManager: FileManager = .default,
                 requestModifier: RequestModifier? = nil) -> UploadRequest {

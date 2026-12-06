@@ -24,17 +24,15 @@
 
 import Foundation
 
-/// `DataRequest` subclass which handles `Data` upload from memory, file, or stream using `URLSessionUploadTask`.
+/// `DataRequest` subclass which handles `Data` upload from memory or a file using `URLSessionUploadTask`.
 public final class UploadRequest: DataRequest, @unchecked Sendable {
-    /// Type describing the origin of the upload, whether `Data`, file, or stream.
-    public enum Uploadable: @unchecked Sendable { // Must be @unchecked Sendable due to InputStream.
+    /// Type describing the origin of the upload, whether `Data` or a file.
+    public enum Uploadable: Sendable {
         /// Upload from the provided `Data` value.
         case data(Data)
         /// Upload from the provided file `URL`, as well as a `Bool` determining whether the source file should be
         /// automatically removed once uploaded.
         case file(URL, shouldRemove: Bool)
-        /// Upload from the provided `InputStream`.
-        case stream(InputStream)
     }
 
     // MARK: Initial State
@@ -69,8 +67,8 @@ public final class UploadRequest: DataRequest, @unchecked Sendable {
          convertible: any UploadConvertible,
          underlyingQueue: DispatchQueue,
          serializationQueue: DispatchQueue,
-         eventMonitor: (any EventMonitor)?,
-         interceptor: (any RequestInterceptor)?,
+         eventMonitor: any EventMonitor?,
+         interceptor: any RequestInterceptor?,
          shouldAutomaticallyResume: Bool?,
          fileManager: FileManager,
          delegate: any RequestDelegate) {
@@ -115,7 +113,6 @@ public final class UploadRequest: DataRequest, @unchecked Sendable {
         switch uploadable {
         case let .data(data): return session.uploadTask(with: request, from: data)
         case let .file(url, _): return session.uploadTask(with: request, fromFile: url)
-        case .stream: return session.uploadTask(withStreamedRequest: request)
         }
     }
 
@@ -124,25 +121,6 @@ public final class UploadRequest: DataRequest, @unchecked Sendable {
         uploadable = nil
 
         super.reset()
-    }
-
-    /// Produces the `InputStream` from `uploadable`, if it can.
-    ///
-    /// - Note: Calling this method with a non-`.stream` `Uploadable` is a logic error and will crash.
-    ///
-    /// - Returns: The `InputStream`.
-    func inputStream() -> InputStream {
-        guard let uploadable else {
-            fatalError("Attempting to access the input stream but the uploadable doesn't exist.")
-        }
-
-        guard case let .stream(stream) = uploadable else {
-            fatalError("Attempted to access the stream of an UploadRequest that wasn't created with one.")
-        }
-
-        eventMonitor?.request(self, didProvideInputStream: stream)
-
-        return stream
     }
 
     override public func cleanup() {

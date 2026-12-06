@@ -34,7 +34,7 @@ import Testing
 /// is reliable where counting callbacks isn't.
 private func expectRepeatedPayloads(in data: Data,
                                     count: Int,
-                                    fileID: String = #fileID,
+                                    fileID: String = #file,
                                     filePath: String = #filePath,
                                     line: Int = #line,
                                     column: Int = #column) {
@@ -51,7 +51,6 @@ private func expectRepeatedPayloads(in data: Data,
 @Suite(.storesInstances)
 struct DataRequestConcurrencyTests {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataTaskSerializesResponseUsingSerializer() async {
         // Given
         let session = stored(Session.independent())
@@ -65,7 +64,6 @@ struct DataRequestConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataTaskCanBeCancelledConcurrently() async {
         // Tests fix for https://github.com/Alamofire/Alamofire/issues/3978
         // Given
@@ -97,7 +95,6 @@ struct DataRequestConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func status500ResponseCanBeRetried() async {
         // Given
         let session = stored(Session.independent())
@@ -111,7 +108,6 @@ struct DataRequestConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataTaskSerializesDecodable() async {
         // Given
         let session = stored(Session.independent())
@@ -123,7 +119,6 @@ struct DataRequestConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataTaskSerializesString() async {
         // Given
         let session = stored(Session.independent())
@@ -135,7 +130,6 @@ struct DataRequestConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataTaskSerializesData() async {
         // Given
         let session = stored(Session.independent())
@@ -147,7 +141,6 @@ struct DataRequestConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataTaskProducesResult() async {
         // Given
         let session = stored(Session.independent())
@@ -160,7 +153,6 @@ struct DataRequestConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataTaskProducesValue() async {
         // Given
         let session = stored(Session.independent())
@@ -172,7 +164,6 @@ struct DataRequestConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataTaskProperlySupportsConcurrentRequests() async {
         // Given
         let session = stored(Session.independent())
@@ -191,7 +182,6 @@ struct DataRequestConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataTaskCancellationCancelsRequest() async {
         // Given
         let session = stored(Session.independent())
@@ -208,7 +198,6 @@ struct DataRequestConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataTaskIsAutomaticallyCancelledInTask() async {
         // Given
         let session = stored(Session.independent())
@@ -229,7 +218,6 @@ struct DataRequestConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataTaskIsNotAutomaticallyCancelledInTaskWhenDisabled() async {
         // Given
         let session = stored(Session.independent())
@@ -250,7 +238,6 @@ struct DataRequestConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataTaskIsAutomaticallyCancelledInTaskGroup() async {
         // Given
         let session = stored(Session.independent())
@@ -277,7 +264,6 @@ struct DataRequestConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataTaskIsNotAutomaticallyCancelledInTaskGroupWhenDisabled() async {
         // Given
         let session = stored(Session.independent())
@@ -307,7 +293,6 @@ struct DataRequestConcurrencyTests {
 @Suite(.storesInstances)
 struct DownloadConcurrencyTests {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadTaskSerializesResponseFromSerializer() async {
         // Given
         let session = stored(Session.independent())
@@ -321,7 +306,6 @@ struct DownloadConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadTaskSerializesDecodable() async {
         // Given
         let session = stored(Session.independent())
@@ -333,7 +317,6 @@ struct DownloadConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadTaskSerializesString() async {
         // Given
         let session = stored(Session.independent())
@@ -345,7 +328,6 @@ struct DownloadConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadTaskSerializesData() async {
         // Given
         let session = stored(Session.independent())
@@ -357,7 +339,6 @@ struct DownloadConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadTaskSerializesURL() async {
         // Given
         let session = stored(Session.independent())
@@ -369,7 +350,6 @@ struct DownloadConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadTaskProducesResult() async {
         // Given
         let session = stored(Session.independent())
@@ -382,7 +362,6 @@ struct DownloadConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadTaskProducesValue() async {
         // Given
         let session = stored(Session.independent())
@@ -394,7 +373,6 @@ struct DownloadConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadTaskProperlySupportsConcurrentRequests() async {
         // Given
         let session = stored(Session.independent())
@@ -413,7 +391,6 @@ struct DownloadConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadTaskCancelsRequest() async {
         // Given
         let session = stored(Session.independent())
@@ -429,7 +406,6 @@ struct DownloadConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadTaskIsAutomaticallyCancelledInTask() async {
         // Given
         let session = stored(Session.independent())
@@ -450,7 +426,6 @@ struct DownloadConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadTaskIsNotAutomaticallyCancelledInTaskWhenDisabled() async {
         // Given
         let session = stored(Session.independent())
@@ -471,7 +446,6 @@ struct DownloadConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadTaskIsAutomaticallyCancelledInTaskGroup() async {
         // Given
         let session = stored(Session.independent())
@@ -498,7 +472,6 @@ struct DownloadConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadTaskIsNotAutomaticallyCancelledInTaskGroupWhenDisabled() async {
         // Given
         let session = stored(Session.independent())
@@ -528,7 +501,6 @@ struct DownloadConcurrencyTests {
 @Suite(.storesInstances)
 struct DataStreamConcurrencyTests {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamTaskCanStreamData() async {
         // Given
         let session = stored(Session.independent())
@@ -548,7 +520,6 @@ struct DataStreamConcurrencyTests {
 
     #if canImport(Darwin)
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamHasAsyncOnHTTPResponse() async {
         // Given
         let session = stored(Session.independent())
@@ -577,7 +548,6 @@ struct DataStreamConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataOnHTTPResponseCanAllow() async {
         // Given
         let session = stored(Session.independent())
@@ -607,7 +577,6 @@ struct DataStreamConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataOnHTTPResponseCanCancel() async {
         // Given
         let session = stored(Session.independent())
@@ -644,7 +613,6 @@ struct DataStreamConcurrencyTests {
     #endif
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamTaskCanStreamStrings() async {
         // Given
         let session = stored(Session.independent())
@@ -663,7 +631,6 @@ struct DataStreamConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamTaskCanStreamDecodable() async {
         // Given
         let session = stored(Session.independent())
@@ -684,7 +651,6 @@ struct DataStreamConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamTaskCanBeDirectlyCancelled() async {
         // Given
         let session = stored(Session.independent())
@@ -712,7 +678,6 @@ struct DataStreamConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamTaskIsCancelledByCancellingIteration() async {
         // Given
         let session = stored(Session.independent())
@@ -738,7 +703,6 @@ struct DataStreamConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamTaskCanBeImplicitlyCancelled() async {
         // Given
         let session = stored(Session.independent())
@@ -767,7 +731,6 @@ struct DataStreamConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamTaskCanBeCancelledAfterStreamTurnsOffAutomaticCancellation() async {
         // Given
         let session = stored(Session.independent())
@@ -801,123 +764,12 @@ struct DataStreamConcurrencyTests {
     }
 }
 
-// Avoid when using swift-corelibs-foundation.
-#if !canImport(FoundationNetworking)
-@Suite(.storesInstances)
-struct UploadConcurrencyTests {
-    @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
-    func delayedUploadStreamReportsProgress() async throws {
-        // Given
-        let session = stored(Session.independent())
-        let count = 75
-        let baseString = "Lorem ipsum dolor sit amet, consectetur adipiscing elit. "
-        let baseData = Data(baseString.utf8)
-        var request = Endpoint.upload.urlRequest
-        request.headers.add(name: "Content-Length", value: "\(baseData.count * count)")
-        let expectation = Completion("Bytes upload progress should be reported: \(request.url!)")
-
-        let uploadProgressValues = Capture<[Double]>([])
-        let downloadProgressValues = Capture<[Double]>([])
-
-        let response = Capture<DataResponse<UploadResponse, AFError>?>()
-
-        var boundInputStream: InputStream?
-        var boundOutputStream: OutputStream?
-        Stream.getBoundStreams(withBufferSize: baseData.count,
-                               inputStream: &boundInputStream,
-                               outputStream: &boundOutputStream)
-        // Streams aren't Sendable. The output stream is scheduled on the main queue and the input stream is only closed
-        // once the response has been received.
-        nonisolated(unsafe) let inputStream = boundInputStream!
-        nonisolated(unsafe) let outputStream = boundOutputStream!
-        CFWriteStreamSetDispatchQueue(outputStream, .main)
-        outputStream.open()
-
-        // When
-        session.upload(inputStream, with: request)
-            .uploadProgress(queue: session.rootQueue) { progress in
-                uploadProgressValues.write { $0.append(progress.fractionCompleted) }
-            }
-            .downloadProgress(queue: session.rootQueue) { progress in
-                downloadProgressValues.write { $0.append(progress.fractionCompleted) }
-            }
-            .responseDecodable(of: UploadResponse.self) { resp in
-                response.value = resp
-                expectation.complete()
-                inputStream.close()
-            }
-
-        func sendData() {
-            baseData.withUnsafeBytes { (pointer: UnsafeRawBufferPointer) in
-                let bytesStreamed = outputStream.write(pointer.baseAddress!, maxLength: baseData.count)
-                switch bytesStreamed {
-                case baseData.count:
-                    // Successfully sent.
-                    break
-                case 0:
-                    Issue.record("outputStream somehow reached end")
-                case -1:
-                    if let streamError = outputStream.streamError {
-                        Issue.record("outputStream.write failed with error: \(streamError)")
-                    } else {
-                        Issue.record("outputStream.write failed with unknown error")
-                    }
-                default:
-                    Issue.record("outputStream failed to send \(baseData.count) bytes, sent \(bytesStreamed) instead.")
-                }
-            }
-        }
-
-        for _ in 0..<count {
-            // Writing to a full bound stream blocks until the upload reads from it. If the upload stops reading, such
-            // as when the connection is lost, a blocking write would hang the test forever, so only write once there's
-            // space, and stop as soon as a response arrives.
-            while !outputStream.hasSpaceAvailable, response.value == nil {
-                try await Task.sleep(nanoseconds: 1_000_000)
-            }
-            guard response.value == nil else { break }
-
-            sendData()
-
-            try await Task.sleep(nanoseconds: 3 * 1_000_000) // milliseconds
-        }
-
-        outputStream.close()
-
-        await expectation.wait()
-
-        // Then
-        #expect(response.request != nil)
-        #expect(response.response != nil)
-        #expect(response.data != nil)
-        #expect(response.error == nil)
-
-        for (progress, nextProgress) in zip(uploadProgressValues.value, uploadProgressValues.value.dropFirst()) {
-            #expect(nextProgress >= progress)
-        }
-
-        // URLSession can report the whole upload in one progress callback when a test run is under load, so check that
-        // progress was reported rather than how many updates it took. The byte count below confirms the full upload.
-        #expect(!uploadProgressValues.value.isEmpty, "uploadProgressValues should not be empty")
-
-        for (progress, nextProgress) in zip(downloadProgressValues.value, downloadProgressValues.value.dropFirst()) {
-            #expect(nextProgress >= progress)
-        }
-
-        #expect(downloadProgressValues.last == 1.0, "last item in downloadProgressValues should equal 1.0")
-        #expect(response.value?.value?.bytes == baseData.count * count)
-    }
-}
-#endif
-
 #if canImport(Darwin) && !canImport(FoundationNetworking)
 @_spi(WebSocket) import Alamofire
 
 @Suite(.storesInstances)
 struct WebSocketConcurrencyTests {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func messageEventsCanBeStreamed() async {
         // Given
         let session = stored(Session.independent())
@@ -934,7 +786,6 @@ struct WebSocketConcurrencyTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func messagesCanBeStreamed() async {
         // Given
         let session = stored(Session.independent())
@@ -951,7 +802,6 @@ struct WebSocketConcurrencyTests {
 @Suite(.storesInstances)
 struct ClosureAPIConcurrencyTests {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadProgressStreamReturnsProgress() async {
         // Given
         let session = stored(Session.independent())
@@ -996,7 +846,6 @@ struct ClosureAPIConcurrencyTests {
     }
 }
 
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 extension AsyncSequence {
     func collect() async rethrows -> [Element] {
         var elements: [Element] = []

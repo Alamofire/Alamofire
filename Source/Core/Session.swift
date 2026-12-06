@@ -72,19 +72,16 @@ open class Session: @unchecked Sendable {
     public let serializationQueue: DispatchQueue
     /// `RequestInterceptor` used for all `Request` created by the instance. `RequestInterceptor`s can also be added on a
     /// per-`Request` basis, in which case interceptors from the `Session` are executed first. `nil` by default.
-    public let interceptor: (any RequestInterceptor)?
+    public let interceptor: any RequestInterceptor?
     /// `ServerTrustManager` instance used to evaluate all trust challenges and provide certificate and key pinning.
     public let serverTrustManager: ServerTrustManager?
     /// `RedirectHandler` instance used to provide customization for request redirection.
-    public let redirectHandler: (any RedirectHandler)?
+    public let redirectHandler: any RedirectHandler?
     /// `CachedResponseHandler` instance used to provide customization of cached response handling.
-    public let cachedResponseHandler: (any CachedResponseHandler)?
+    public let cachedResponseHandler: any CachedResponseHandler?
     /// `CompositeEventMonitor` used to compose any passed `EventMonitor`s. `EventMonitor`s can also be added on a
     /// per-`Request` basis, in which case monitors from the `Session` are executed first.
     public let eventMonitor: CompositeEventMonitor
-    /// `EventMonitor`s included in all instances unless overwritten. `[AlamofireNotifications()]` by default.
-    @available(*, deprecated, message: "Use [AlamofireNotifications()] directly.")
-    public let defaultEventMonitors: [any EventMonitor] = [AlamofireNotifications()]
 
     struct MutableState {
         /// Internal map between `Request`s and any `URLSessionTasks` that may be in flight for them.
@@ -137,10 +134,10 @@ open class Session: @unchecked Sendable {
                 requestSetup: RequestSetup = .lazy,
                 requestQueue: DispatchQueue? = nil,
                 serializationQueue: DispatchQueue? = nil,
-                interceptor: (any RequestInterceptor)? = nil,
+                interceptor: any RequestInterceptor? = nil,
                 serverTrustManager: ServerTrustManager? = nil,
-                redirectHandler: (any RedirectHandler)? = nil,
-                cachedResponseHandler: (any CachedResponseHandler)? = nil,
+                redirectHandler: any RedirectHandler? = nil,
+                cachedResponseHandler: any CachedResponseHandler? = nil,
                 eventMonitors: [any EventMonitor] = [AlamofireNotifications()]) {
         precondition(session.configuration.identifier == nil,
                      "Alamofire does not support background URLSessionConfigurations.")
@@ -158,7 +155,7 @@ open class Session: @unchecked Sendable {
         self.serverTrustManager = serverTrustManager
         self.redirectHandler = redirectHandler
         self.cachedResponseHandler = cachedResponseHandler
-        eventMonitor = CompositeEventMonitor(queue: rootQueue, monitors: eventMonitors)
+        eventMonitor = CompositeEventMonitor(monitors: eventMonitors)
         delegate.eventMonitor = eventMonitor
         delegate.stateProvider = self
     }
@@ -205,10 +202,10 @@ open class Session: @unchecked Sendable {
                             requestSetup: RequestSetup = .lazy,
                             requestQueue: DispatchQueue? = nil,
                             serializationQueue: DispatchQueue? = nil,
-                            interceptor: (any RequestInterceptor)? = nil,
+                            interceptor: any RequestInterceptor? = nil,
                             serverTrustManager: ServerTrustManager? = nil,
-                            redirectHandler: (any RedirectHandler)? = nil,
-                            cachedResponseHandler: (any CachedResponseHandler)? = nil,
+                            redirectHandler: any RedirectHandler? = nil,
+                            cachedResponseHandler: any CachedResponseHandler? = nil,
                             eventMonitors: [any EventMonitor] = [AlamofireNotifications()]) {
         precondition(configuration.identifier == nil, "Alamofire does not support background URLSessionConfigurations.")
 
@@ -283,11 +280,9 @@ open class Session: @unchecked Sendable {
     /// Closure which provides a `URLRequest` for mutation.
     public typealias RequestModifier = @Sendable (inout URLRequest) throws -> Void
 
-    struct RequestConvertible: URLRequestConvertible {
+    struct ParameterlessRequestConvertible: URLRequestConvertible {
         let url: any URLConvertible
         let method: HTTPMethod
-        let parameters: Parameters?
-        let encoding: any ParameterEncoding
         let headers: HTTPHeaders?
         let requestModifier: RequestModifier?
 
@@ -295,7 +290,7 @@ open class Session: @unchecked Sendable {
             var request = try URLRequest(url: url, method: method, headers: headers)
             try requestModifier?(&request)
 
-            return try encoding.encode(request, with: parameters)
+            return request
         }
     }
 
@@ -304,10 +299,6 @@ open class Session: @unchecked Sendable {
     /// - Parameters:
     ///   - convertible:               `URLConvertible` value to be used as the `URLRequest`'s `URL`.
     ///   - method:                    `HTTPMethod` for the `URLRequest`. `.get` by default.
-    ///   - parameters:                `Parameters` (a.k.a. `[String: Any]`) value to be encoded into the `URLRequest`.
-    ///                                `nil` by default.
-    ///   - encoding:                  `ParameterEncoding` to be used to encode the `parameters` value into the
-    ///                                `URLRequest`. `URLEncoding.default` by default.
     ///   - headers:                   `HTTPHeaders` value to be added to the `URLRequest`. `nil` by default.
     ///   - interceptor:               `RequestInterceptor` value to be used by the returned `DataRequest`. `nil` by default.
     ///   - shouldAutomaticallyResume: Whether the `DataRequest` should resume after the first response handler is added.
@@ -317,18 +308,14 @@ open class Session: @unchecked Sendable {
     /// - Returns:                     The created `DataRequest`.
     open func request(_ convertible: any URLConvertible,
                       method: HTTPMethod = .get,
-                      parameters: Parameters? = nil,
-                      encoding: any ParameterEncoding = URLEncoding.default,
                       headers: HTTPHeaders? = nil,
-                      interceptor: (any RequestInterceptor)? = nil,
+                      interceptor: any RequestInterceptor? = nil,
                       shouldAutomaticallyResume: Bool? = nil,
                       requestModifier: RequestModifier? = nil) -> DataRequest {
-        let convertible = RequestConvertible(url: convertible,
-                                             method: method,
-                                             parameters: parameters,
-                                             encoding: encoding,
-                                             headers: headers,
-                                             requestModifier: requestModifier)
+        let convertible = ParameterlessRequestConvertible(url: convertible,
+                                                          method: method,
+                                                          headers: headers,
+                                                          requestModifier: requestModifier)
 
         return request(convertible, interceptor: interceptor, shouldAutomaticallyResume: shouldAutomaticallyResume)
     }
@@ -369,7 +356,7 @@ open class Session: @unchecked Sendable {
                                                         parameters: Parameters? = nil,
                                                         encoder: any ParameterEncoder = URLEncodedFormParameterEncoder.default,
                                                         headers: HTTPHeaders? = nil,
-                                                        interceptor: (any RequestInterceptor)? = nil,
+                                                        interceptor: any RequestInterceptor? = nil,
                                                         shouldAutomaticallyResume: Bool? = nil,
                                                         requestModifier: RequestModifier? = nil) -> DataRequest {
         let convertible = RequestEncodableConvertible(url: convertible,
@@ -391,7 +378,7 @@ open class Session: @unchecked Sendable {
     ///
     /// - Returns:                     The created `DataRequest`.
     open func request(_ convertible: any URLRequestConvertible,
-                      interceptor: (any RequestInterceptor)? = nil,
+                      interceptor: any RequestInterceptor? = nil,
                       shouldAutomaticallyResume: Bool? = nil) -> DataRequest {
         let request = DataRequest(convertible: convertible,
                                   underlyingQueue: rootQueue,
@@ -434,7 +421,7 @@ open class Session: @unchecked Sendable {
                                                               encoder: any ParameterEncoder = URLEncodedFormParameterEncoder.default,
                                                               headers: HTTPHeaders? = nil,
                                                               automaticallyCancelOnStreamError: Bool = false,
-                                                              interceptor: (any RequestInterceptor)? = nil,
+                                                              interceptor: any RequestInterceptor? = nil,
                                                               shouldAutomaticallyResume: Bool? = nil,
                                                               requestModifier: RequestModifier? = nil) -> DataStreamRequest {
         let convertible = RequestEncodableConvertible(url: convertible,
@@ -470,15 +457,13 @@ open class Session: @unchecked Sendable {
                             method: HTTPMethod = .get,
                             headers: HTTPHeaders? = nil,
                             automaticallyCancelOnStreamError: Bool = false,
-                            interceptor: (any RequestInterceptor)? = nil,
+                            interceptor: any RequestInterceptor? = nil,
                             shouldAutomaticallyResume: Bool? = nil,
                             requestModifier: RequestModifier? = nil) -> DataStreamRequest {
-        let convertible = RequestEncodableConvertible(url: convertible,
-                                                      method: method,
-                                                      parameters: Empty?.none,
-                                                      encoder: URLEncodedFormParameterEncoder.default,
-                                                      headers: headers,
-                                                      requestModifier: requestModifier)
+        let convertible = ParameterlessRequestConvertible(url: convertible,
+                                                          method: method,
+                                                          headers: headers,
+                                                          requestModifier: requestModifier)
 
         return streamRequest(convertible,
                              automaticallyCancelOnStreamError: automaticallyCancelOnStreamError,
@@ -500,7 +485,7 @@ open class Session: @unchecked Sendable {
     /// - Returns:       The created `DataStreamRequest`.
     open func streamRequest(_ convertible: any URLRequestConvertible,
                             automaticallyCancelOnStreamError: Bool = false,
-                            interceptor: (any RequestInterceptor)? = nil,
+                            interceptor: any RequestInterceptor? = nil,
                             shouldAutomaticallyResume: Bool? = nil) -> DataStreamRequest {
         let request = DataStreamRequest(convertible: convertible,
                                         automaticallyCancelOnStreamError: automaticallyCancelOnStreamError,
@@ -517,12 +502,11 @@ open class Session: @unchecked Sendable {
     }
 
     #if canImport(Darwin) && !canImport(FoundationNetworking) // Only Apple platforms support URLSessionWebSocketTask.
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     @_spi(WebSocket) open func webSocketRequest(
         to url: any URLConvertible,
         configuration: WebSocketRequest.Configuration = .default,
         headers: HTTPHeaders? = nil,
-        interceptor: (any RequestInterceptor)? = nil,
+        interceptor: any RequestInterceptor? = nil,
         shouldAutomaticallyResume: Bool? = nil,
         requestModifier: RequestModifier? = nil
     ) -> WebSocketRequest {
@@ -537,14 +521,13 @@ open class Session: @unchecked Sendable {
         )
     }
 
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     @_spi(WebSocket) open func webSocketRequest<Parameters>(
         to url: any URLConvertible,
         configuration: WebSocketRequest.Configuration = .default,
         parameters: Parameters? = nil,
         encoder: any ParameterEncoder = URLEncodedFormParameterEncoder.default,
         headers: HTTPHeaders? = nil,
-        interceptor: (any RequestInterceptor)? = nil,
+        interceptor: any RequestInterceptor? = nil,
         shouldAutomaticallyResume: Bool? = nil,
         requestModifier: RequestModifier? = nil
     ) -> WebSocketRequest where Parameters: Encodable & Sendable {
@@ -568,10 +551,9 @@ open class Session: @unchecked Sendable {
         return request
     }
 
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     @_spi(WebSocket) open func webSocketRequest(performing convertible: any URLRequestConvertible,
                                                 configuration: WebSocketRequest.Configuration = .default,
-                                                interceptor: (any RequestInterceptor)? = nil,
+                                                interceptor: any RequestInterceptor? = nil,
                                                 shouldAutomaticallyResume: Bool? = nil) -> WebSocketRequest {
         let request = WebSocketRequest(convertible: convertible,
                                        configuration: configuration,
@@ -596,10 +578,6 @@ open class Session: @unchecked Sendable {
     /// - Parameters:
     ///   - convertible:               `URLConvertible` value to be used as the `URLRequest`'s `URL`.
     ///   - method:                    `HTTPMethod` for the `URLRequest`. `.get` by default.
-    ///   - parameters:                `Parameters` (a.k.a. `[String: Any]`) value to be encoded into the `URLRequest`.
-    ///                                `nil` by default.
-    ///   - encoding:                  `ParameterEncoding` to be used to encode the `parameters` value into the `URLRequest`.
-    ///                                Defaults to `URLEncoding.default`.
     ///   - headers:                   `HTTPHeaders` value to be added to the `URLRequest`. `nil` by default.
     ///   - interceptor:               `RequestInterceptor` value to be used by the returned `DataRequest`. `nil` by default.
     ///   - shouldAutomaticallyResume: Whether the `DownloadRequest` should resume after the first response handler is added.
@@ -611,19 +589,15 @@ open class Session: @unchecked Sendable {
     /// - Returns:                     The created `DownloadRequest`.
     open func download(_ convertible: any URLConvertible,
                        method: HTTPMethod = .get,
-                       parameters: Parameters? = nil,
-                       encoding: any ParameterEncoding = URLEncoding.default,
                        headers: HTTPHeaders? = nil,
-                       interceptor: (any RequestInterceptor)? = nil,
+                       interceptor: any RequestInterceptor? = nil,
                        shouldAutomaticallyResume: Bool? = nil,
                        requestModifier: RequestModifier? = nil,
                        to destination: DownloadRequest.Destination? = nil) -> DownloadRequest {
-        let convertible = RequestConvertible(url: convertible,
-                                             method: method,
-                                             parameters: parameters,
-                                             encoding: encoding,
-                                             headers: headers,
-                                             requestModifier: requestModifier)
+        let convertible = ParameterlessRequestConvertible(url: convertible,
+                                                          method: method,
+                                                          headers: headers,
+                                                          requestModifier: requestModifier)
 
         return download(convertible, interceptor: interceptor, shouldAutomaticallyResume: shouldAutomaticallyResume, to: destination)
     }
@@ -651,7 +625,7 @@ open class Session: @unchecked Sendable {
                                                          parameters: Parameters? = nil,
                                                          encoder: any ParameterEncoder = URLEncodedFormParameterEncoder.default,
                                                          headers: HTTPHeaders? = nil,
-                                                         interceptor: (any RequestInterceptor)? = nil,
+                                                         interceptor: any RequestInterceptor? = nil,
                                                          shouldAutomaticallyResume: Bool? = nil,
                                                          requestModifier: RequestModifier? = nil,
                                                          to destination: DownloadRequest.Destination? = nil) -> DownloadRequest {
@@ -676,7 +650,7 @@ open class Session: @unchecked Sendable {
     ///
     /// - Returns:                     The created `DownloadRequest`.
     open func download(_ convertible: any URLRequestConvertible,
-                       interceptor: (any RequestInterceptor)? = nil,
+                       interceptor: any RequestInterceptor? = nil,
                        shouldAutomaticallyResume: Bool? = nil,
                        to destination: DownloadRequest.Destination? = nil) -> DownloadRequest {
         let request = DownloadRequest(downloadable: .request(convertible),
@@ -713,7 +687,7 @@ open class Session: @unchecked Sendable {
     ///
     /// - Returns:                     The created `DownloadRequest`.
     open func download(resumingWith data: Data,
-                       interceptor: (any RequestInterceptor)? = nil,
+                       interceptor: any RequestInterceptor? = nil,
                        shouldAutomaticallyResume: Bool? = nil,
                        to destination: DownloadRequest.Destination? = nil) -> DownloadRequest {
         let request = DownloadRequest(downloadable: .resumeData(data),
@@ -731,20 +705,6 @@ open class Session: @unchecked Sendable {
     }
 
     // MARK: - UploadRequest
-
-    struct ParameterlessRequestConvertible: URLRequestConvertible {
-        let url: any URLConvertible
-        let method: HTTPMethod
-        let headers: HTTPHeaders?
-        let requestModifier: RequestModifier?
-
-        func asURLRequest() throws -> URLRequest {
-            var request = try URLRequest(url: url, method: method, headers: headers)
-            try requestModifier?(&request)
-
-            return request
-        }
-    }
 
     struct Upload: UploadConvertible {
         let request: any URLRequestConvertible
@@ -780,7 +740,7 @@ open class Session: @unchecked Sendable {
                      to convertible: any URLConvertible,
                      method: HTTPMethod = .post,
                      headers: HTTPHeaders? = nil,
-                     interceptor: (any RequestInterceptor)? = nil,
+                     interceptor: any RequestInterceptor? = nil,
                      shouldAutomaticallyResume: Bool? = nil,
                      fileManager: FileManager = .default,
                      requestModifier: RequestModifier? = nil) -> UploadRequest {
@@ -808,7 +768,7 @@ open class Session: @unchecked Sendable {
     /// - Returns:                     The created `UploadRequest`.
     open func upload(_ data: Data,
                      with convertible: any URLRequestConvertible,
-                     interceptor: (any RequestInterceptor)? = nil,
+                     interceptor: any RequestInterceptor? = nil,
                      shouldAutomaticallyResume: Bool? = nil,
                      fileManager: FileManager = .default) -> UploadRequest {
         upload(.data(data),
@@ -838,7 +798,7 @@ open class Session: @unchecked Sendable {
                      to convertible: any URLConvertible,
                      method: HTTPMethod = .post,
                      headers: HTTPHeaders? = nil,
-                     interceptor: (any RequestInterceptor)? = nil,
+                     interceptor: any RequestInterceptor? = nil,
                      shouldAutomaticallyResume: Bool? = nil,
                      fileManager: FileManager = .default,
                      requestModifier: RequestModifier? = nil) -> UploadRequest {
@@ -868,7 +828,7 @@ open class Session: @unchecked Sendable {
     /// - Returns:                     The created `UploadRequest`.
     open func upload(_ fileURL: URL,
                      with convertible: any URLRequestConvertible,
-                     interceptor: (any RequestInterceptor)? = nil,
+                     interceptor: any RequestInterceptor? = nil,
                      shouldAutomaticallyResume: Bool? = nil,
                      fileManager: FileManager = .default) -> UploadRequest {
         upload(.file(fileURL, shouldRemove: false),
@@ -876,58 +836,6 @@ open class Session: @unchecked Sendable {
                interceptor: interceptor,
                shouldAutomaticallyResume: shouldAutomaticallyResume,
                fileManager: fileManager)
-    }
-
-    // MARK: InputStream
-
-    /// Creates an `UploadRequest` from the `InputStream` provided using a `URLRequest` from the provided components and
-    /// `RequestInterceptor`.
-    ///
-    /// - Parameters:
-    ///   - stream:                    The `InputStream` that provides the data to upload.
-    ///   - convertible:               `URLConvertible` value to be used as the `URLRequest`'s `URL`.
-    ///   - method:                    `HTTPMethod` for the `URLRequest`. `.post` by default.
-    ///   - headers:                   `HTTPHeaders` value to be added to the `URLRequest`. `nil` by default.
-    ///   - interceptor:               `RequestInterceptor` value to be used by the returned `DataRequest`. `nil` by default.
-    ///   - shouldAutomaticallyResume: Whether the `UploadRequest` should resume after the first response handler is added.
-    ///   - fileManager:               `FileManager` instance to be used by the returned `UploadRequest`. `.default`
-    ///                                instance by default.
-    ///   - requestModifier:           `RequestModifier` which will be applied to the `URLRequest` created from the
-    ///                                provided parameters. `nil` by default.
-    ///
-    /// - Returns:                     The created `UploadRequest`.
-    open func upload(_ stream: InputStream,
-                     to convertible: any URLConvertible,
-                     method: HTTPMethod = .post,
-                     headers: HTTPHeaders? = nil,
-                     interceptor: (any RequestInterceptor)? = nil,
-                     fileManager: FileManager = .default,
-                     requestModifier: RequestModifier? = nil) -> UploadRequest {
-        let convertible = ParameterlessRequestConvertible(url: convertible,
-                                                          method: method,
-                                                          headers: headers,
-                                                          requestModifier: requestModifier)
-
-        return upload(stream, with: convertible, interceptor: interceptor, fileManager: fileManager)
-    }
-
-    /// Creates an `UploadRequest` from the provided `InputStream` using the `URLRequestConvertible` value and
-    /// `RequestInterceptor`.
-    ///
-    /// - Parameters:
-    ///   - stream:                    The `InputStream` that provides the data to upload.
-    ///   - convertible:               `URLRequestConvertible` value to be used to create the `URLRequest`.
-    ///   - interceptor:               `RequestInterceptor` value to be used by the returned `DataRequest`. `nil` by default.
-    ///   - shouldAutomaticallyResume: Whether the `UploadRequest` should resume after the first response handler is added.
-    ///   - fileManager:               `FileManager` instance to be used by the returned `UploadRequest`. `.default` instance by default.
-    ///
-    /// - Returns:                     The created `UploadRequest`.
-    open func upload(_ stream: InputStream,
-                     with convertible: any URLRequestConvertible,
-                     interceptor: (any RequestInterceptor)? = nil,
-                     shouldAutomaticallyResume: Bool? = nil,
-                     fileManager: FileManager = .default) -> UploadRequest {
-        upload(.stream(stream), with: convertible, interceptor: interceptor, shouldAutomaticallyResume: shouldAutomaticallyResume, fileManager: fileManager)
     }
 
     // MARK: MultipartFormData
@@ -968,7 +876,7 @@ open class Session: @unchecked Sendable {
                      usingThreshold encodingMemoryThreshold: UInt64 = MultipartFormData.encodingMemoryThreshold,
                      method: HTTPMethod = .post,
                      headers: HTTPHeaders? = nil,
-                     interceptor: (any RequestInterceptor)? = nil,
+                     interceptor: any RequestInterceptor? = nil,
                      fileManager: FileManager = .default,
                      requestModifier: RequestModifier? = nil) -> UploadRequest {
         let convertible = ParameterlessRequestConvertible(url: url,
@@ -1016,7 +924,7 @@ open class Session: @unchecked Sendable {
     open func upload(multipartFormData: @escaping (MultipartFormData) -> Void,
                      with request: any URLRequestConvertible,
                      usingThreshold encodingMemoryThreshold: UInt64 = MultipartFormData.encodingMemoryThreshold,
-                     interceptor: (any RequestInterceptor)? = nil,
+                     interceptor: any RequestInterceptor? = nil,
                      fileManager: FileManager = .default) -> UploadRequest {
         let formData = MultipartFormData(fileManager: fileManager)
         multipartFormData(formData)
@@ -1064,7 +972,7 @@ open class Session: @unchecked Sendable {
                      usingThreshold encodingMemoryThreshold: UInt64 = MultipartFormData.encodingMemoryThreshold,
                      method: HTTPMethod = .post,
                      headers: HTTPHeaders? = nil,
-                     interceptor: (any RequestInterceptor)? = nil,
+                     interceptor: any RequestInterceptor? = nil,
                      shouldAutomaticallyResume: Bool? = nil,
                      fileManager: FileManager = .default,
                      requestModifier: RequestModifier? = nil) -> UploadRequest {
@@ -1110,7 +1018,7 @@ open class Session: @unchecked Sendable {
     open func upload(multipartFormData: MultipartFormData,
                      with request: any URLRequestConvertible,
                      usingThreshold encodingMemoryThreshold: UInt64 = MultipartFormData.encodingMemoryThreshold,
-                     interceptor: (any RequestInterceptor)? = nil,
+                     interceptor: any RequestInterceptor? = nil,
                      shouldAutomaticallyResume: Bool? = nil,
                      fileManager: FileManager = .default) -> UploadRequest {
         let multipartUpload = MultipartUpload(encodingMemoryThreshold: encodingMemoryThreshold,
@@ -1126,7 +1034,7 @@ open class Session: @unchecked Sendable {
 
     func upload(_ uploadable: UploadRequest.Uploadable,
                 with convertible: any URLRequestConvertible,
-                interceptor: (any RequestInterceptor)?,
+                interceptor: any RequestInterceptor?,
                 shouldAutomaticallyResume: Bool?,
                 fileManager: FileManager) -> UploadRequest {
         let uploadable = Upload(request: convertible, uploadable: uploadable)
@@ -1135,7 +1043,7 @@ open class Session: @unchecked Sendable {
     }
 
     func upload(_ upload: any UploadConvertible,
-                interceptor: (any RequestInterceptor)?,
+                interceptor: any RequestInterceptor?,
                 shouldAutomaticallyResume: Bool?,
                 fileManager: FileManager) -> UploadRequest {
         let request = UploadRequest(convertible: upload,
@@ -1181,8 +1089,7 @@ open class Session: @unchecked Sendable {
                     case let r as DataStreamRequest: self.performDataStreamRequest(r)
                     default:
                         #if canImport(Darwin) && !canImport(FoundationNetworking)
-                        if #available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *),
-                           let request = request as? WebSocketRequest {
+                        if let request = request as? WebSocketRequest {
                             self.performWebSocketRequest(request)
                         } else {
                             fatalError("Attempted to perform unsupported Request subclass: \(type(of: request))")
@@ -1209,7 +1116,6 @@ open class Session: @unchecked Sendable {
     }
 
     #if canImport(Darwin) && !canImport(FoundationNetworking)
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func performWebSocketRequest(_ request: WebSocketRequest) {
         dispatchPrecondition(condition: .onQueue(requestQueue))
 
@@ -1430,7 +1336,7 @@ extension Session: SessionStateProvider {
             session.configuration.urlCredentialStorage?.defaultCredential(for: protectionSpace)
     }
 
-    func cancelRequestsForSessionInvalidation(with error: (any Error)?) {
+    func cancelRequestsForSessionInvalidation(with error: any Error?) {
         dispatchPrecondition(condition: .onQueue(rootQueue))
 
         let requests = mutableState.read(\.activeRequests)

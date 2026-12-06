@@ -72,12 +72,12 @@ public class Request: @unchecked Sendable {
     /// The queue used for all serialization actions. By default it's a serial queue that targets `underlyingQueue`.
     public let serializationQueue: DispatchQueue
     /// `EventMonitor` used for event callbacks.
-    public var eventMonitor: (any EventMonitor)? {
+    public var eventMonitor: any EventMonitor? {
         mutableState.read(\.eventMonitor)
     }
 
     /// The `Request`'s interceptor.
-    public var interceptor: (any RequestInterceptor)? {
+    public var interceptor: any RequestInterceptor? {
         mutableState.read(\.interceptor)
     }
 
@@ -85,7 +85,7 @@ public class Request: @unchecked Sendable {
     /// Overrides the same setting from `Session`, if set. `nil` by default (defers to the `Session`).
     public let shouldAutomaticallyResume: Bool?
     /// The `Request`'s delegate.
-    public private(set) weak var delegate: (any RequestDelegate)?
+    public private(set) weak var delegate: any RequestDelegate?
 
     // MARK: - Mutable State
 
@@ -98,9 +98,9 @@ public class Request: @unchecked Sendable {
         /// `ProgressHandler` and `DispatchQueue` provided for download progress callbacks.
         var downloadProgressHandler: (handler: ProgressHandler, queue: DispatchQueue)?
         /// `RedirectHandler` provided for to handle request redirection.
-        var redirectHandler: (any RedirectHandler)?
+        var redirectHandler: any RedirectHandler?
         /// `CachedResponseHandler` provided to handle response caching.
-        var cachedResponseHandler: (any CachedResponseHandler)?
+        var cachedResponseHandler: any CachedResponseHandler?
         /// Queue and closure called when the `Request` is able to create a cURL description of itself.
         var cURLHandler: (queue: DispatchQueue, handler: @Sendable (String) -> Void)?
         /// Queue and closure called when the `Request` creates a `URLRequest`.
@@ -117,9 +117,9 @@ public class Request: @unchecked Sendable {
         /// Whether response serializer processing is finished.
         var responseSerializerProcessingFinished = false
         /// Instance's `EventMonitor`. Receives only `Request`-level events.
-        var eventMonitor: (any EventMonitor)?
+        var eventMonitor: any EventMonitor?
         /// Instance's `RequestInterceptor` composed of the `Session`'s interceptor and any added to the instance.
-        var interceptor: (any RequestInterceptor)?
+        var interceptor: any RequestInterceptor?
         /// `URLCredential` used for authentication challenges.
         var credential: URLCredential?
         /// All `URLRequest`s created by Alamofire on behalf of the `Request`.
@@ -189,7 +189,7 @@ public class Request: @unchecked Sendable {
     // MARK: Redirect Handling
 
     /// `RedirectHandler` set on the instance.
-    public internal(set) var redirectHandler: (any RedirectHandler)? {
+    public internal(set) var redirectHandler: any RedirectHandler? {
         get { mutableState.read(\.redirectHandler) }
         set { mutableState.write { $0.redirectHandler = newValue } }
     }
@@ -197,7 +197,7 @@ public class Request: @unchecked Sendable {
     // MARK: Cached Response Handling
 
     /// `CachedResponseHandler` set on the instance.
-    public internal(set) var cachedResponseHandler: (any CachedResponseHandler)? {
+    public internal(set) var cachedResponseHandler: any CachedResponseHandler? {
         get { mutableState.read(\.cachedResponseHandler) }
         set { mutableState.write { $0.cachedResponseHandler = newValue } }
     }
@@ -285,8 +285,8 @@ public class Request: @unchecked Sendable {
     init(id: UUID = UUID(),
          underlyingQueue: DispatchQueue,
          serializationQueue: DispatchQueue,
-         eventMonitor: (any EventMonitor)?,
-         interceptor: (any RequestInterceptor)?,
+         eventMonitor: any EventMonitor?,
+         interceptor: any RequestInterceptor?,
          shouldAutomaticallyResume: Bool?,
          delegate: any RequestDelegate) {
         self.id = id
@@ -404,10 +404,6 @@ public class Request: @unchecked Sendable {
                 urlSessionTaskHandler.queue.async { urlSessionTaskHandler.handler(task) }
             }
 
-            // Only safe because eventMonitor immediately enqueues.
-            // TODO: When switching to sync EventMonitor, restructure event order.
-            mutableState.eventMonitor?.request(self, didCreateTask: task)
-
             // Should only have an effect if state was updated before the task was created and wasn't able update it.
             // If this runs before a state update method (e.g. cancel()), it will still be in the initialized state and
             // do nothing.
@@ -428,6 +424,9 @@ public class Request: @unchecked Sendable {
                 underlyingQueue.async { self.didCancelTask(task) }
             }
         }
+
+        // Called outside the lock so monitors can use the instance, such as by cancelling it.
+        eventMonitor?.request(self, didCreateTask: task)
     }
 
     /// Called when resumption is completed.
@@ -1114,15 +1113,13 @@ public class Request: @unchecked Sendable {
             if let existingMonitor = mutableState.eventMonitor {
                 if let existingMonitor = existingMonitor as? CompositeEventMonitor {
                     // Only CompositeEventMonitor should be at the root.
-                    mutableState.eventMonitor = CompositeEventMonitor(queue: existingMonitor.queue,
-                                                                      monitors: existingMonitor.monitors + [eventMonitor])
+                    mutableState.eventMonitor = CompositeEventMonitor(monitors: existingMonitor.monitors + [eventMonitor])
                 } else {
                     // Somehow we have a different root EventMonitor, compose it again.
-                    mutableState.eventMonitor = CompositeEventMonitor(queue: underlyingQueue,
-                                                                      monitors: [existingMonitor, eventMonitor])
+                    mutableState.eventMonitor = CompositeEventMonitor(monitors: [existingMonitor, eventMonitor])
                 }
             } else {
-                mutableState.eventMonitor = CompositeEventMonitor(queue: underlyingQueue, monitors: [eventMonitor])
+                mutableState.eventMonitor = CompositeEventMonitor(monitors: [eventMonitor])
             }
         }
 

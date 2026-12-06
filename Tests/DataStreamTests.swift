@@ -29,7 +29,6 @@ import Testing
 @Suite(.storesInstances)
 struct DataStreamTests {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataCanBeStreamedOnMainQueue() async {
         // Given
         let session = stored(Session.independent())
@@ -76,7 +75,6 @@ struct DataStreamTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataCanBeStreamedOnArbitraryQueue() async {
         // Given
         let session = stored(Session.independent())
@@ -119,7 +117,6 @@ struct DataStreamTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataCanBeStreamedByByte() async {
         // Given
         let session = stored(Session.independent())
@@ -169,7 +166,6 @@ struct DataStreamTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataCanBeStreamedAsJSONPayload() async {
         // Given
         let session = stored(Session.independent())
@@ -223,7 +219,6 @@ struct DataStreamTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataCanBeStreamedFromURL() async {
         // Given
         let session = stored(Session.independent())
@@ -270,7 +265,6 @@ struct DataStreamTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataCanBeStreamedManyTimes() async {
         // Given
         // Require manual start so both serializers can be added before the stream starts.
@@ -346,7 +340,6 @@ struct DataStreamTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataCanBeStreamedAndDecodedAtTheSameTime() async {
         // Given
         // Require manual start so both serializers can be added before the stream starts.
@@ -424,37 +417,7 @@ struct DataStreamTests {
         #expect(decodingError.value == nil)
     }
 
-    #if !canImport(FoundationNetworking) // If we not using swift-corelibs-foundation.
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
-    func dataStreamRequestProducesWorkingInputStream() async {
-        // Given
-        let session = stored(Session.independent())
-        let expect = Completion("stream complete")
-
-        // When
-        let stream = session.streamRequest(.xml)
-            .responseStream { stream in
-                switch stream.event {
-                case .complete:
-                    expect.complete()
-                default: break
-                }
-            }
-            .asInputStream()
-
-        await expect.wait()
-
-        // Then
-        let parser = XMLParser(stream: stream!)
-        let parsed = parser.parse()
-        #expect(parsed)
-        #expect(parser.parserError == nil)
-    }
-    #endif
-
-    @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamCanBeManuallyResumed() async {
         // Given
         let session = stored(Session.independent(startRequestsImmediately: false))
@@ -487,7 +450,6 @@ struct DataStreamTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamIsAutomaticallyCanceledOnStreamErrorWhenEnabled() async {
         let session = stored(Session.independent())
         let response = Capture<HTTPURLResponse?>()
@@ -514,7 +476,6 @@ struct DataStreamTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamIsAutomaticallyCanceledOnStreamClosureError() async {
         // Given
         let session = stored(Session.independent())
@@ -547,7 +508,6 @@ struct DataStreamTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamCanBeCancelledInClosure() async {
         // Given
         let session = stored(Session.independent())
@@ -583,7 +543,6 @@ struct DataStreamTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamCanBeCancelledByToken() async {
         // Given
         let session = stored(Session.independent())
@@ -619,7 +578,6 @@ struct DataStreamTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func onHTTPResponseCanContinueStream() async {
         // Given
         let session = stored(Session.independent())
@@ -667,7 +625,6 @@ struct DataStreamTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func onHTTPResponseCanCancelStream() async {
         // Given
         let session = stored(Session.independent())
@@ -713,7 +670,6 @@ struct DataStreamTests {
 @Suite(.storesInstances)
 struct DataStreamSerializationTests {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamsCanBeAString() async {
         // Given
         let session = stored(Session.independent())
@@ -752,7 +708,6 @@ struct DataStreamSerializationTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamsCanBeAStringOnAnArbitraryQueue() async {
         // Given
         let session = stored(Session.independent())
@@ -787,7 +742,6 @@ struct DataStreamSerializationTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamsCanBeDecoded() async {
         // Given
         let session = stored(Session.independent())
@@ -830,7 +784,6 @@ struct DataStreamSerializationTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamsCanBeDecodedOnAnArbitraryQueue() async {
         // Given
         let session = stored(Session.independent())
@@ -869,7 +822,6 @@ struct DataStreamSerializationTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamSerializerCanBeUsedDirectly() async {
         // Given
         let session = stored(Session.independent())
@@ -918,7 +870,6 @@ struct DataStreamSerializationTests {
 @Suite(.storesInstances)
 struct DataStreamIntegrationTests {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamCanFailValidation() async {
         // Given
         let session = stored(Session.independent())
@@ -948,7 +899,6 @@ struct DataStreamIntegrationTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamsCanBeRetried() async {
         // Given
         final class GoodRetry: RequestInterceptor {
@@ -1005,7 +955,6 @@ struct DataStreamIntegrationTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamCanBeRedirected() async {
         // Given
         let session = stored(Session.independent())
@@ -1054,7 +1003,6 @@ struct DataStreamIntegrationTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamCallsCachedResponseHandler() async {
         // Given
         let session = stored(Session.independent())
@@ -1106,7 +1054,6 @@ struct DataStreamIntegrationTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamWorksCorrectlyWithMultipleSerialQueues() async {
         // Given
         let requestQueue = DispatchQueue(label: "org.alamofire.testRequestQueue")
@@ -1191,7 +1138,6 @@ struct DataStreamIntegrationTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamWorksCorrectlyWithMultipleConcurrentQueues() async {
         // Given
         let requestQueue = DispatchQueue(label: "org.alamofire.testRequestQueue", attributes: .concurrent)
@@ -1270,7 +1216,6 @@ struct DataStreamIntegrationTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamCanAuthenticate() async {
         // Given
         let session = stored(Session.independent())
@@ -1308,7 +1253,6 @@ struct DataStreamIntegrationTests {
 @Suite(.storesInstances)
 struct DataStreamLifetimeEvents {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamRequestHasAppropriateLifetimeEvents() async {
         // Given
         final class Monitor: EventMonitor {

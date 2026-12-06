@@ -27,7 +27,6 @@ import Foundation
 
 final class InspectorEventMonitor: EventMonitor {
     let label: String
-    let queue: DispatchQueue
 
     struct TimelineEvent {
         var date: Date
@@ -45,20 +44,15 @@ final class InspectorEventMonitor: EventMonitor {
 
     private let _timeline = Protected<[TimelineEvent]>([])
 
-    init(label: String = "InspectorEventMonitor", queue: DispatchQueue = DispatchQueue(label: "org.alamofire.inspectorEventMonitor")) {
+    init(label: String = "InspectorEventMonitor") {
         self.label = label
-        self.queue = queue
-    }
-
-    func pendingEvents() async {
-        await queue.pendingWork()
     }
 
     private func append(_ event: String) {
         _timeline.write { $0.append(TimelineEvent(date: .now, event: event, label: label)) }
     }
 
-    func urlSession(_ session: URLSession, didBecomeInvalidWithError error: (any Error)?) {
+    func urlSession(_ session: URLSession, didBecomeInvalidWithError error: any Error?) {
         append("\(#function)")
     }
 
@@ -74,10 +68,6 @@ final class InspectorEventMonitor: EventMonitor {
         append("\(#function)")
     }
 
-    func urlSession(_ session: URLSession, taskNeedsNewBodyStream task: URLSessionTask) {
-        append("\(#function)")
-    }
-
     func urlSession(_ session: URLSession,
                     task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse,
@@ -89,7 +79,7 @@ final class InspectorEventMonitor: EventMonitor {
         append("\(#function)")
     }
 
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: any Error?) {
         append("\(#function)")
     }
 
@@ -229,10 +219,6 @@ final class InspectorEventMonitor: EventMonitor {
     }
 
     func request(_ request: UploadRequest, didFailToCreateUploadableWithError error: AFError) {
-        append("\(#function)")
-    }
-
-    func request(_ request: UploadRequest, didProvideInputStream stream: InputStream) {
         append("\(#function)")
     }
 

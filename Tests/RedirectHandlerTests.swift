@@ -36,7 +36,6 @@ struct RedirectHandlerTestCase {
     // MARK: - Tests - Per Request
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestRedirectHandlerCanFollowRedirects() async {
         // Given
         let session = stored(Session.independent())
@@ -63,7 +62,6 @@ struct RedirectHandlerTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestRedirectHandlerCanNotFollowRedirects() async {
         // Given
         let session = stored(Session.independent())
@@ -90,7 +88,6 @@ struct RedirectHandlerTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestRedirectHandlerCanModifyRedirects() async {
         // Given
         let session = stored(Session.independent())
@@ -122,7 +119,6 @@ struct RedirectHandlerTestCase {
     // MARK: - Tests - Per Session
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionRedirectHandlerCanFollowRedirects() async {
         // Given
         let session = stored(Session.independent(redirectHandler: Redirector.follow))
@@ -149,7 +145,6 @@ struct RedirectHandlerTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionRedirectHandlerCanNotFollowRedirects() async {
         // Given
         let session = stored(Session.independent(redirectHandler: Redirector.doNotFollow))
@@ -176,7 +171,6 @@ struct RedirectHandlerTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func sessionRedirectHandlerCanModifyRedirects() async {
         // Given
         let customRedirectEndpoint = Endpoint.method(.patch)
@@ -208,7 +202,6 @@ struct RedirectHandlerTestCase {
     // MARK: - Tests - Per Request Prioritization
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func requestRedirectHandlerIsPrioritizedOverSessionRedirectHandler() async {
         // Given
         let session = stored(Session.independent(redirectHandler: Redirector.doNotFollow))

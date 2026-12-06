@@ -169,7 +169,7 @@ public enum AFError: Error, Sendable {
         /// During evaluation, creation of the revocation policy failed.
         case revocationPolicyCreationFailed
         /// `SecTrust` evaluation failed with the associated `Error`, if one was produced.
-        case trustEvaluationFailed(error: (any Error)?)
+        case trustEvaluationFailed(error: any Error?)
         /// Default evaluation failed with the associated `Output`.
         case defaultEvaluationFailed(output: Output)
         /// Host validation failed with the associated `Output`.
@@ -222,7 +222,7 @@ public enum AFError: Error, Sendable {
     /// `Session` which issued the `Request` was deinitialized, most likely because its reference went out of scope.
     case sessionDeinitialized
     /// `Session` was explicitly invalidated, possibly with the `Error` produced by the underlying `URLSession`.
-    case sessionInvalidated(error: (any Error)?)
+    case sessionInvalidated(error: any Error?)
     /// `URLSessionTask` completed with error.
     case sessionTaskFailed(error: any Error)
     /// `URLRequest` failed validation.
@@ -236,7 +236,7 @@ extension Error {
     }
 
     /// Returns the instance cast as an `AFError`. If casting fails, a `fatalError` with the specified `message` is thrown.
-    public func asAFError(orFailWith message: @autoclosure () -> String, file: StaticString = #fileID, line: UInt = #line) -> AFError {
+    public func asAFError(orFailWith message: @autoclosure () -> String, file: StaticString = #file, line: UInt = #line) -> AFError {
         guard let afError = self as? AFError else {
             fatalError(message(), file: file, line: line)
         }
@@ -367,7 +367,7 @@ extension AFError {
 
 extension AFError {
     /// The `URLConvertible` associated with the error.
-    public var urlConvertible: (any URLConvertible)? {
+    public var urlConvertible: any URLConvertible? {
         guard case let .invalidURL(url) = self else { return nil }
         return url
     }
@@ -381,7 +381,7 @@ extension AFError {
     /// The underlying `Error` responsible for generating the failure associated with `.sessionInvalidated`,
     /// `.parameterEncodingFailed`, `.parameterEncoderFailed`, `.multipartEncodingFailed`, `.requestAdaptationFailed`,
     /// `.responseSerializationFailed`, `.requestRetryFailed` errors.
-    public var underlyingError: (any Error)? {
+    public var underlyingError: any Error? {
         switch self {
         case let .multipartEncodingFailed(reason):
             reason.underlyingError
@@ -464,7 +464,7 @@ extension AFError {
 }
 
 extension AFError.ParameterEncodingFailureReason {
-    var underlyingError: (any Error)? {
+    var underlyingError: any Error? {
         switch self {
         case let .jsonEncodingFailed(error),
              let .customEncodingFailed(error):
@@ -476,7 +476,7 @@ extension AFError.ParameterEncodingFailureReason {
 }
 
 extension AFError.ParameterEncoderFailureReason {
-    var underlyingError: (any Error)? {
+    var underlyingError: any Error? {
         switch self {
         case let .encoderFailed(error):
             error
@@ -507,7 +507,7 @@ extension AFError.MultipartEncodingFailureReason {
         }
     }
 
-    var underlyingError: (any Error)? {
+    var underlyingError: any Error? {
         switch self {
         case let .bodyPartFileNotReachableWithError(_, error),
              let .bodyPartFileSizeQueryFailedWithError(_, error),
@@ -568,7 +568,7 @@ extension AFError.ResponseValidationFailureReason {
         }
     }
 
-    var underlyingError: (any Error)? {
+    var underlyingError: any Error? {
         switch self {
         case let .customValidationFailed(error):
             error
@@ -598,7 +598,7 @@ extension AFError.ResponseSerializationFailureReason {
         }
     }
 
-    var underlyingError: (any Error)? {
+    var underlyingError: any Error? {
         switch self {
         case let .jsonSerializationFailed(error),
              let .decodingFailed(error),
@@ -636,7 +636,7 @@ extension AFError.ServerTrustFailureReason {
         }
     }
 
-    var underlyingError: (any Error)? {
+    var underlyingError: any Error? {
         switch self {
         case let .customEvaluationFailed(error):
             error

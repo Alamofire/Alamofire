@@ -31,7 +31,6 @@ struct RequestModifierTests {
     // MARK: - DataRequest
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataRequestsCanHaveCustomTimeoutValueSet() async {
         // Given
         let session = stored(Session.independent())
@@ -50,7 +49,6 @@ struct RequestModifierTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataRequestsCallRequestModifiersOnRetry() async {
         // Given
         let inspector = InspectorInterceptor(RetryPolicy(retryLimit: 1, exponentialBackoffScale: 0))
@@ -73,7 +71,6 @@ struct RequestModifierTests {
     // MARK: - UploadRequest
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadRequestsCanHaveCustomTimeoutValueSet() async {
         // Given
         let session = stored(Session.independent())
@@ -94,7 +91,6 @@ struct RequestModifierTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadRequestsCallRequestModifiersOnRetry() async {
         // Given
         let endpoint = Endpoint.delay(10).modifying(\.method, to: .post)
@@ -120,7 +116,6 @@ struct RequestModifierTests {
     // MARK: - DownloadRequest
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadRequestsCanHaveCustomTimeoutValueSet() async {
         // Given
         let session = stored(Session.independent())
@@ -140,7 +135,6 @@ struct RequestModifierTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func downloadRequestsCallRequestModifiersOnRetry() async {
         // Given
         let inspector = InspectorInterceptor(RetryPolicy(retryLimit: 1, exponentialBackoffScale: 0))
@@ -163,7 +157,6 @@ struct RequestModifierTests {
     // MARK: - DataStreamRequest
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamRequestsCanHaveCustomTimeoutValueSet() async {
         // Given
         let session = stored(Session.independent())
@@ -187,7 +180,6 @@ struct RequestModifierTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataStreamRequestsCallRequestModifiersOnRetry() async {
         // Given
         let inspector = InspectorInterceptor(RetryPolicy(retryLimit: 1, exponentialBackoffScale: 0))

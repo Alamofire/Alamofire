@@ -31,7 +31,6 @@ import Foundation
 /// - Note: This type is currently experimental. There will be breaking changes before the final public release,
 ///         especially around adoption of the typed throws feature in Swift 6. Please report any missing features or
 ///         bugs to https://github.com/Alamofire/Alamofire/issues.
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 @_spi(WebSocket) public final class WebSocketRequest: Request, @unchecked Sendable {
     enum IncomingEvent {
         case connected(protocol: String?)
@@ -152,8 +151,8 @@ import Foundation
          configuration: Configuration,
          underlyingQueue: DispatchQueue,
          serializationQueue: DispatchQueue,
-         eventMonitor: (any EventMonitor)?,
-         interceptor: (any RequestInterceptor)?,
+         eventMonitor: any EventMonitor?,
+         interceptor: any RequestInterceptor?,
          shouldAutomaticallyResume: Bool?,
          delegate: any RequestDelegate) {
         self.convertible = convertible
@@ -326,7 +325,6 @@ import Foundation
         }
     }
 
-    @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
     func startAutomaticPing(every duration: Duration) {
         let interval = TimeInterval(duration.components.seconds) + (Double(duration.components.attoseconds) / 1e18)
         startAutomaticPing(every: interval)
@@ -504,7 +502,6 @@ import Foundation
     }
 }
 
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 public protocol WebSocketMessageSerializer<Output, Failure>: Sendable {
     associatedtype Output: Sendable
     associatedtype Failure: Error = any Error
@@ -512,7 +509,6 @@ public protocol WebSocketMessageSerializer<Output, Failure>: Sendable {
     func decode(_ message: URLSessionWebSocketTask.Message) throws -> Output
 }
 
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 extension WebSocketMessageSerializer {
     public static func json<Value>(
         decoding _: Value.Type = Value.self,
@@ -526,7 +522,6 @@ extension WebSocketMessageSerializer {
     }
 }
 
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 struct PassthroughWebSocketMessageDecoder: WebSocketMessageSerializer {
     typealias Failure = Never
 
@@ -535,7 +530,6 @@ struct PassthroughWebSocketMessageDecoder: WebSocketMessageSerializer {
     }
 }
 
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 public struct DecodableWebSocketMessageDecoder<Value: Decodable & Sendable>: WebSocketMessageSerializer {
     public enum Error: Swift.Error {
         case decoding(any Swift.Error)

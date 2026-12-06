@@ -35,8 +35,6 @@ playground.xcworkspace
 # Swift Package Manager
 .build/
 
-# Carthage
-Carthage/Build
 .UlyssesRoot
 .Ulysses-Settings.plist
 .Ulysses-Group.plist

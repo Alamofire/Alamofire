@@ -40,10 +40,10 @@ extension Session {
                             requestSetup: RequestSetup = .lazy,
                             requestQueue: DispatchQueue? = nil,
                             serializationQueue: DispatchQueue? = nil,
-                            interceptor: (any RequestInterceptor)? = nil,
+                            interceptor: any RequestInterceptor? = nil,
                             serverTrustManager: ServerTrustManager? = nil,
-                            redirectHandler: (any RedirectHandler)? = nil,
-                            cachedResponseHandler: (any CachedResponseHandler)? = nil,
+                            redirectHandler: any RedirectHandler? = nil,
+                            cachedResponseHandler: any CachedResponseHandler? = nil,
                             eventMonitors: [any EventMonitor] = [AlamofireNotifications()]) -> Session {
         Session(configuration: configuration.withIndependentStorage(),
                 delegate: delegate,

@@ -29,7 +29,6 @@ import Testing
 @Suite(.storesInstances)
 struct BasicAuthenticationTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func httpBasicAuthenticationFailsWithInvalidCredentials() async {
         // Given
         let session = stored(Session.independent())
@@ -57,7 +56,6 @@ struct BasicAuthenticationTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func httpBasicAuthenticationWithValidCredentials() async {
         // Given
         let session = stored(Session.independent())
@@ -86,7 +84,6 @@ struct BasicAuthenticationTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func httpBasicAuthenticationWithStoredCredentials() async {
         // Given
         let credentialStorage = URLCredentialStorage.independent()
@@ -125,7 +122,6 @@ struct BasicAuthenticationTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func hiddenHTTPBasicAuthentication() async {
         // Given
         let session = stored(Session.independent())
@@ -157,7 +153,6 @@ struct BasicAuthenticationTestCase {
 @Suite(.storesInstances)
 struct HTTPDigestAuthenticationTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func httpDigestAuthenticationWithInvalidCredentials() async {
         // Given
         let session = stored(Session.independent())
@@ -185,7 +180,6 @@ struct HTTPDigestAuthenticationTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func httpDigestAuthenticationWithValidCredentials() async {
         // Given
         let session = stored(Session.independent())

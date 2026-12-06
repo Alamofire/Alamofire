@@ -29,7 +29,6 @@ import Testing
 @Suite(.storesInstances)
 struct UploadFileInitializationTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadClassMethodWithMethodURLAndFile() async {
         // Given
         let session = stored(Session.independent())
@@ -52,7 +51,6 @@ struct UploadFileInitializationTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadClassMethodWithMethodURLHeadersAndFile() async {
         // Given
         let session = stored(Session.independent())
@@ -85,7 +83,6 @@ struct UploadFileInitializationTestCase {
 @Suite(.storesInstances)
 struct UploadDataInitializationTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadClassMethodWithMethodURLAndData() async {
         // Given
         let session = stored(Session.independent())
@@ -107,7 +104,6 @@ struct UploadDataInitializationTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadClassMethodWithMethodURLHeadersAndData() async {
         // Given
         let session = stored(Session.independent())
@@ -136,68 +132,11 @@ struct UploadDataInitializationTestCase {
 
 // MARK: -
 
-@Suite(.storesInstances)
-struct UploadStreamInitializationTestCase {
-    @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
-    func uploadClassMethodWithMethodURLAndStream() async {
-        // Given
-        let session = stored(Session.independent())
-        let requestURL = Endpoint.method(.post).url
-        let imageURL = url(forResource: "rainbow", withExtension: "jpg")
-        let imageStream = InputStream(url: imageURL)!
-        let expectation = Completion("upload should complete")
-
-        // When
-        let request = session.upload(imageStream, to: requestURL).response { _ in
-            expectation.complete()
-        }
-
-        await expectation.wait()
-
-        // Then
-        #expect(request.request != nil, "request should not be nil")
-        #expect(request.request?.httpMethod == "POST", "request HTTP method should be POST")
-        #expect(request.request?.url == requestURL, "request URL should be equal")
-        #expect(request.response != nil, "response should not be nil")
-    }
-
-    @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
-    func uploadClassMethodWithMethodURLHeadersAndStream() async {
-        // Given
-        let session = stored(Session.independent())
-        let requestURL = Endpoint.method(.post).url
-        let imageURL = url(forResource: "rainbow", withExtension: "jpg")
-        let headers: HTTPHeaders = ["Authorization": "123456"]
-        let imageStream = InputStream(url: imageURL)!
-        let expectation = Completion("upload should complete")
-
-        // When
-        let request = session.upload(imageStream, to: requestURL, headers: headers).response { _ in
-            expectation.complete()
-        }
-
-        await expectation.wait()
-
-        // Then
-        #expect(request.request != nil, "request should not be nil")
-        #expect(request.request?.httpMethod == "POST", "request HTTP method should be POST")
-        #expect(request.request?.url == requestURL, "request URL should be equal")
-
-        let authorizationHeader = request.request?.value(forHTTPHeaderField: "Authorization") ?? ""
-        #expect(authorizationHeader == "123456", "Authorization header is incorrect")
-
-        #expect(request.response != nil, "response should not be nil, tasks: \(request.tasks)")
-    }
-}
-
 // MARK: -
 
 @Suite(.storesInstances)
 struct UploadDataTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadDataRequest() async {
         // Given
         let session = stored(Session.independent())
@@ -223,7 +162,6 @@ struct UploadDataTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadDataRequestWithProgress() async {
         // Given
         let session = stored(Session.independent())
@@ -292,7 +230,6 @@ struct UploadDataTestCase {
 @Suite(.storesInstances)
 struct UploadMultipartFormDataTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadingMultipartFormDataSetsContentTypeHeader() async {
         // Given
         let session = stored(Session.independent())
@@ -334,7 +271,6 @@ struct UploadMultipartFormDataTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func accessingMultipartFormDataURLIsThreadSafe() async {
         // Given
         let session = stored(Session.independent())
@@ -382,7 +318,6 @@ struct UploadMultipartFormDataTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func customBoundaryCanBeSetWhenUploadingMultipartFormData() async {
         // Given
         let session = stored(Session.independent())
@@ -417,7 +352,6 @@ struct UploadMultipartFormDataTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadingMultipartFormDataSucceedsWithDefaultParameters() async {
         // Given
         let session = stored(Session.independent())
@@ -448,20 +382,17 @@ struct UploadMultipartFormDataTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadingMultipartFormDataWhileStreamingFromMemoryMonitorsProgress() async {
         await executeMultipartFormDataUploadRequestWithProgress(streamFromDisk: false)
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadingMultipartFormDataWhileStreamingFromDiskMonitorsProgress() async {
         await executeMultipartFormDataUploadRequestWithProgress(streamFromDisk: true)
     }
 
     #if canImport(ObjectiveC) // Overriding SessionDelegate's URLSession methods needs the Objective-C runtime.
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadProgressCompletesWhenURLSessionReportsNoSentBytes() async {
         // Given
         let session = stored(Session.independent(delegate: SentBytesDroppingSessionDelegate()))
@@ -489,7 +420,6 @@ struct UploadMultipartFormDataTestCase {
     #endif
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadingMultipartFormDataBelowMemoryThresholdStreamsFromMemory() async {
         // Given
         let session = stored(Session.independent())
@@ -523,7 +453,6 @@ struct UploadMultipartFormDataTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadingMultipartFormDataBelowMemoryThresholdSetsContentTypeHeader() async {
         // Given
         let session = stored(Session.independent())
@@ -564,7 +493,6 @@ struct UploadMultipartFormDataTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadingMultipartFormDataAboveMemoryThresholdStreamsFromDisk() async {
         // Given
         let session = stored(Session.independent())
@@ -598,7 +526,6 @@ struct UploadMultipartFormDataTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadingMultipartFormDataAboveMemoryThresholdSetsContentTypeHeader() async {
         // Given
         let session = stored(Session.independent())
@@ -640,7 +567,6 @@ struct UploadMultipartFormDataTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadingMultipartFormDataWithNonexistentFileThrowsAnError() async {
         // Given
         let session = stored(Session.independent())
@@ -667,7 +593,6 @@ struct UploadMultipartFormDataTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadingMultipartFormDataWorksWhenAppendingBodyPartsInURLRequestConvertible() async {
         // Given
         let session = stored(Session.independent())
@@ -720,7 +645,6 @@ struct UploadMultipartFormDataTestCase {
 
     #if os(macOS)
     @Test(.disabled("Background sessions aren't supported by Alamofire."))
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadingMultipartFormDataOnBackgroundSessionWritesDataToFileToAvoidCrash() async {
         // Given
         let manager: Session = {
@@ -772,7 +696,6 @@ struct UploadMultipartFormDataTestCase {
 
     // MARK: Combined Test Execution
 
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     private func executeMultipartFormDataUploadRequestWithProgress(streamFromDisk: Bool) async {
         // Given
         let session = stored(Session.independent())
@@ -845,7 +768,6 @@ struct UploadMultipartFormDataTestCase {
 @Suite(.storesInstances)
 struct UploadRetryTests {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func dataUploadRetriesCorrectly() async {
         // Given
         let endpoint = Endpoint(path: .delay(interval: 10),
@@ -878,7 +800,6 @@ struct UploadRetryTests {
 @Suite(.storesInstances)
 struct UploadRequestEventsTestCase {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func uploadRequestTriggersAllAppropriateLifetimeEvents() async {
         // Given
         let eventMonitor = ClosureEventMonitor()
@@ -922,7 +843,6 @@ struct UploadRequestEventsTestCase {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func cancelledUploadRequestTriggersAllAppropriateLifetimeEvents() async {
         // Given
         let eventMonitor = ClosureEventMonitor()

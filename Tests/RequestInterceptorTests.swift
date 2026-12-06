@@ -84,7 +84,6 @@ struct RetryResultTests {
 @Suite(.storesInstances)
 struct AdapterTests {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatAdapterCallsAdaptHandler() throws {
         // Given
         let urlRequest = Endpoint().urlRequest
@@ -108,7 +107,6 @@ struct AdapterTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatAdapterCallsAdaptHandlerWithStateAPI() {
         // Given
         let urlRequest = Endpoint().urlRequest
@@ -134,7 +132,6 @@ struct AdapterTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatAdapterCallsRequestRetrierDefaultImplementationInProtocolExtension() {
         // Given
         let session = stored(Session.independent(startRequestsImmediately: false))
@@ -152,7 +149,6 @@ struct AdapterTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatAdapterCanBeImplementedAsynchronously() async {
         // Given
         let urlRequest = Endpoint().urlRequest
@@ -182,7 +178,6 @@ struct AdapterTests {
 @Suite(.storesInstances)
 struct RetrierTests {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatRetrierCallsRetryHandler() {
         // Given
         let session = stored(Session.independent(startRequestsImmediately: false))
@@ -201,7 +196,6 @@ struct RetrierTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatRetrierCallsRequestAdapterDefaultImplementationInProtocolExtension() {
         // Given
         let urlRequest = Endpoint().urlRequest
@@ -219,7 +213,6 @@ struct RetrierTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatRetrierCanBeImplementedAsynchronously() async {
         // Given
         let session = stored(Session.independent(startRequestsImmediately: false))
@@ -306,7 +299,6 @@ struct InterceptorTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatInterceptorCanAdaptRequestWithNoAdapters() throws {
         // Given
         let urlRequest = Endpoint().urlRequest
@@ -325,7 +317,6 @@ struct InterceptorTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatInterceptorCanAdaptRequestWithOneAdapter() throws {
         // Given
         let urlRequest = Endpoint().urlRequest
@@ -346,7 +337,6 @@ struct InterceptorTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatInterceptorCanAdaptRequestWithMultipleAdapters() throws {
         // Given
         let urlRequest = Endpoint().urlRequest
@@ -368,7 +358,6 @@ struct InterceptorTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatInterceptorCanAdaptRequestWithMultipleAdaptersUsingStateAPI() throws {
         // Given
         let urlRequest = Endpoint().urlRequest
@@ -391,7 +380,6 @@ struct InterceptorTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatInterceptorCanAdaptRequestAsynchronously() async {
         // Given
         let urlRequest = Endpoint().urlRequest
@@ -417,7 +405,6 @@ struct InterceptorTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatInterceptorCanRetryRequestWithNoRetriers() throws {
         // Given
         let session = stored(Session.independent(startRequestsImmediately: false))
@@ -436,7 +423,6 @@ struct InterceptorTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatInterceptorCanRetryRequestWithOneRetrier() throws {
         // Given
         let session = stored(Session.independent(startRequestsImmediately: false))
@@ -456,7 +442,6 @@ struct InterceptorTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatInterceptorCanRetryRequestWithMultipleRetriers() throws {
         // Given
         let session = stored(Session.independent(startRequestsImmediately: false))
@@ -477,7 +462,6 @@ struct InterceptorTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatInterceptorCanRetryRequestAsynchronously() async {
         // Given
         let session = stored(Session.independent(startRequestsImmediately: false))
@@ -501,7 +485,6 @@ struct InterceptorTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatInterceptorStopsIteratingThroughPendingRetriersWithRetryResult() throws {
         // Given
         let session = stored(Session.independent(startRequestsImmediately: false))
@@ -525,7 +508,6 @@ struct InterceptorTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatInterceptorStopsIteratingThroughPendingRetriersWithRetryWithDelayResult() throws {
         // Given
         let session = stored(Session.independent(startRequestsImmediately: false))
@@ -550,7 +532,6 @@ struct InterceptorTests {
     }
 
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatInterceptorStopsIteratingThroughPendingRetriersWithDoNotRetryResult() throws {
         // Given
         let session = stored(Session.independent(startRequestsImmediately: false))
@@ -580,7 +561,6 @@ struct InterceptorTests {
 @Suite(.storesInstances)
 struct InterceptorRequestTests {
     @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func thatRetryPolicyRetriesRequestTimeout() async {
         // Given
         let session = stored(Session.independent())

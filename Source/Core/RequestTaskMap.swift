@@ -140,12 +140,7 @@ struct RequestTaskMap {
         default: self[task] = nil; return true
         #else
         case (false, false):
-            if #available(macOS 10.12, iOS 10, watchOS 7, tvOS 10, *) {
-                taskEvents[task] = (completed: true, metricsGathered: false); return false
-            } else {
-                // watchOS < 7 doesn't gather metrics, so unconditionally remove the reference and return true.
-                self[task] = nil; return true
-            }
+            taskEvents[task] = (completed: true, metricsGathered: false); return false
         case (false, true):
             self[task] = nil; return true
         #endif

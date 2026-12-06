@@ -38,7 +38,6 @@ final class TestLifetimeStorage: @unchecked Sendable {
     }
 }
 
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 extension TestLifetimeStorage {
     /// The storage for the running test.
     @TaskLocal static var current: TestLifetimeStorage?
@@ -63,7 +62,6 @@ final class TestConcurrencyLimit: @unchecked Sendable {
         available = limit
     }
 
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     func acquire() async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             lock.lock()
@@ -92,14 +90,12 @@ final class TestConcurrencyLimit: @unchecked Sendable {
     }
 }
 
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 extension TestConcurrencyLimit {
     /// Whether the running test already holds a place, so a nested scope doesn't wait for a second one.
     @TaskLocal static var isHeld = false
 }
 
 /// Gives each test its own `TestLifetimeStorage`, released when the test ends, and applies `TestConcurrencyLimit`.
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 struct StoresInstancesTrait: TestTrait, SuiteTrait, TestScoping {
     var isRecursive: Bool { true }
 
@@ -174,7 +170,6 @@ struct TestTimeLimit: TestTrait, SuiteTrait {
     var isRecursive: Bool { true }
 }
 
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 extension TestTimeLimit {
     /// Whether the running test is already under its time limit.
     @TaskLocal static var isRunning = false
@@ -192,7 +187,6 @@ extension Trait where Self == TestTimeLimit {
 /// If the deadline passes first, this calls `onExpiration`, cancels `operation`, and then waits for it, returning or
 /// throwing whatever `operation` does in response to cancellation, just like `withDeadline`. Cancelling the calling task
 /// cancels `operation` too, without calling `onExpiration`.
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 func withDeadline<Return: Sendable>(in seconds: TimeInterval,
                                     onExpiration: () -> Void = {},
                                     operation: @Sendable () async throws -> Return) async throws -> Return {
@@ -245,17 +239,15 @@ private enum DeadlineRace<Return: Sendable>: Sendable {
     case cancelled
 }
 
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 extension Trait where Self == StoresInstancesTrait {
     /// Keeps objects passed to `stored(_:)` alive until the end of each test.
     static var storesInstances: Self { Self() }
 }
 
 /// Keeps `object` alive until the end of the current test. Requires the `.storesInstances` trait on the test or its suite.
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 @discardableResult
 func stored<T: AnyObject>(_ object: T,
-                          fileID: String = #fileID,
+                          fileID: String = #file,
                           filePath: String = #filePath,
                           line: Int = #line,
                           column: Int = #column) -> T {
@@ -279,7 +271,6 @@ private final class WeakProbe: @unchecked Sendable {
 
 @Suite(.storesInstances)
 struct TestLifetimesTests {
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     @Test
     func storedObjectOutlivesItsLastUse() async {
         weak var weakProbe: LifetimeProbe?
@@ -291,7 +282,6 @@ struct TestLifetimesTests {
         #expect(weakProbe != nil)
     }
 
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     @Test
     func storedObjectIsReleasedWhenItsTestEnds() async throws {
         // Given
@@ -312,7 +302,6 @@ struct TestLifetimesTests {
 
 @Suite
 struct DeadlineTests {
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     @Test
     func operationFinishingBeforeDeadlineReturnsItsValue() async throws {
         var didExpire = false
@@ -322,7 +311,6 @@ struct DeadlineTests {
         #expect(!didExpire)
     }
 
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     @Test
     func operationErrorBeforeDeadlineIsThrown() async {
         struct LocalError: Error {}
@@ -332,7 +320,6 @@ struct DeadlineTests {
         }
     }
 
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     @Test
     func expiredDeadlineCancelsOperationAndReturnsItsResponse() async throws {
         var didExpire = false
@@ -345,7 +332,6 @@ struct DeadlineTests {
         #expect(wasCancelled)
     }
 
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     @Test
     func cancellingCallerCancelsOperationWithoutExpiring() async throws {
         let task = Task {
