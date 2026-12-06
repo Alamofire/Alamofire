@@ -163,7 +163,7 @@ struct RequestResponseTestCase {
         // When
         session.request(url)
             .downloadProgress(queue: session.rootQueue) { progress in
-                progressValues.write { $0.append((fraction: progress.fractionCompleted, total: progress.totalUnitCount)) }
+                progressValues.write { $0.append((fraction: progress.fractionCompleted, total: progress.totalBytes)) }
             }
             .response { resp in
                 response.value = resp

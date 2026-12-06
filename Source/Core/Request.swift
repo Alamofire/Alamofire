@@ -93,6 +93,10 @@ public class Request: @unchecked Sendable {
     struct MutableState {
         /// State of the `Request`.
         var state: State = .initialized
+        /// Progress of the upload of the body of the executed `URLRequest`.
+        var uploadProgress = Progress()
+        /// Progress of the download of any response data.
+        var downloadProgress = Progress()
         /// `ProgressHandler` and `DispatchQueue` provided for upload progress callbacks.
         var uploadProgressHandler: (handler: ProgressHandler, queue: DispatchQueue)?
         /// `ProgressHandler` and `DispatchQueue` provided for download progress callbacks.
@@ -163,17 +167,54 @@ public class Request: @unchecked Sendable {
 
     // MARK: Progress
 
+    /// The byte counts of an upload or download.
+    ///
+    /// To drive a `Foundation.Progress`, set its `totalUnitCount` and `completedUnitCount` from `totalBytes` and
+    /// `completedBytes`.
+    public struct Progress: Hashable, Sendable {
+        /// Number of bytes transferred so far.
+        public let completedBytes: Int64
+        /// Number of bytes expected to be transferred, or `NSURLSessionTransferSizeUnknown` (`-1`) if unknown.
+        public let totalBytes: Int64
+
+        /// Fraction of the expected bytes transferred so far, or `0` if the total is unknown. It can exceed `1` when
+        /// more bytes arrive than expected, such as when a compressed response is decoded.
+        public var fractionCompleted: Double {
+            totalBytes > 0 ? Double(completedBytes) / Double(totalBytes) : 0
+        }
+
+        /// Whether the number of bytes to be transferred is unknown.
+        public var isIndeterminate: Bool {
+            totalBytes < 0
+        }
+
+        /// Whether all of the expected bytes have been transferred. Always `false` if the total is unknown.
+        public var isFinished: Bool {
+            !isIndeterminate && completedBytes >= totalBytes
+        }
+
+        /// Creates an instance from the provided byte counts.
+        ///
+        /// - Parameters:
+        ///   - completedBytes: Number of bytes transferred so far. `0` by default.
+        ///   - totalBytes:     Number of bytes expected to be transferred. `0` by default.
+        public init(completedBytes: Int64 = 0, totalBytes: Int64 = 0) {
+            self.completedBytes = completedBytes
+            self.totalBytes = totalBytes
+        }
+    }
+
     /// Closure type executed when monitoring the upload or download progress of a request.
     public typealias ProgressHandler = @Sendable (_ progress: Progress) -> Void
 
-    /// `Progress` of the upload of the body of the executed `URLRequest`. Reset to `0` if the `Request` is retried.
+    /// Progress of the upload of the body of the executed `URLRequest`. Reset to zero if the `Request` is retried.
     ///
     /// - Note: URLSession coalesces upload progress, reporting it at most every 100 milliseconds and immediately once the
     ///   body's last chunk is handed to the connection, and it can drop that final report. A fast upload, such as one to
     ///   a local server, can complete successfully without this progress reaching completion, or without it changing.
-    public let uploadProgress = Progress(totalUnitCount: 0)
-    /// `Progress` of the download of any response data. Reset to `0` if the `Request` is retried.
-    public let downloadProgress = Progress(totalUnitCount: 0)
+    public var uploadProgress: Progress { mutableState.read(\.uploadProgress) }
+    /// Progress of the download of any response data. Reset to zero if the `Request` is retried.
+    public var downloadProgress: Progress { mutableState.read(\.downloadProgress) }
     /// `ProgressHandler` called when `uploadProgress` is updated, on the provided `DispatchQueue`.
     public internal(set) var uploadProgressHandler: (handler: ProgressHandler, queue: DispatchQueue)? {
         get { mutableState.read(\.uploadProgressHandler) }
@@ -673,12 +714,9 @@ public class Request: @unchecked Sendable {
 
     /// Resets all task and response serializer related state for retry.
     func reset() {
-        uploadProgress.totalUnitCount = 0
-        uploadProgress.completedUnitCount = 0
-        downloadProgress.totalUnitCount = 0
-        downloadProgress.completedUnitCount = 0
-
         mutableState.write { mutableState in
+            mutableState.uploadProgress = Progress()
+            mutableState.downloadProgress = Progress()
             mutableState.error = nil
             mutableState.isFinishing = false
             mutableState.responseSerializerCompletions = []
@@ -701,7 +739,7 @@ public class Request: @unchecked Sendable {
     func reportUnreportedProgress(of task: URLSessionTask) {
         let expected = task.countOfBytesExpectedToSend
         let sent = min(task.countOfBytesSent, expected)
-        guard expected > 0, sent > uploadProgress.completedUnitCount else { return }
+        guard expected > 0, sent > uploadProgress.completedBytes else { return }
 
         updateUploadProgress(totalBytesSent: sent, totalBytesExpectedToSend: expected)
     }
@@ -712,10 +750,25 @@ public class Request: @unchecked Sendable {
     ///   - totalBytesSent: Total bytes sent so far.
     ///   - totalBytesExpectedToSend: Total bytes expected to send.
     func updateUploadProgress(totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
-        uploadProgress.totalUnitCount = totalBytesExpectedToSend
-        uploadProgress.completedUnitCount = totalBytesSent
+        let progress = Progress(completedBytes: totalBytesSent, totalBytes: totalBytesExpectedToSend)
+        let handler = mutableState.write { mutableState in
+            mutableState.uploadProgress = progress
+            return mutableState.uploadProgressHandler
+        }
 
-        uploadProgressHandler?.queue.async { self.uploadProgressHandler?.handler(self.uploadProgress) }
+        handler?.queue.async { handler?.handler(progress) }
+    }
+
+    /// Updates the download progress and calls the `downloadProgressHandler`, if any, with the result.
+    ///
+    /// - Parameter update: Closure producing the new progress from the current progress.
+    func updateDownloadProgress(using update: (Progress) -> Progress) {
+        let (progress, handler) = mutableState.write { mutableState in
+            mutableState.downloadProgress = update(mutableState.downloadProgress)
+            return (mutableState.downloadProgress, mutableState.downloadProgressHandler)
+        }
+
+        handler?.queue.async { handler?.handler(progress) }
     }
 
     // MARK: Task Creation

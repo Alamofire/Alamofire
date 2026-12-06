@@ -262,7 +262,7 @@ struct DownloadResponseTests {
 
         let download = session.download(.download(10_000_000))
         download.downloadProgress(queue: session.rootQueue) { [unowned download] progress in
-            if progress.completedUnitCount > 0, !download.isCancelled {
+            if progress.completedBytes > 0, !download.isCancelled {
                 download.cancel(producingResumeData: true)
             }
         }

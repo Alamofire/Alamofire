@@ -202,6 +202,35 @@ monitor.requestDidFinish = { request in
 }
 ```
 
+### Foundation's `Progress` Replaced by `Request.Progress`
+Alamofire no longer uses Foundation's `Progress`. Progress is now reported as a `Sendable` `Request.Progress` value containing the `completedBytes` and `totalBytes` of the transfer, with `totalBytes` set to `-1` when the size is unknown. It also provides `fractionCompleted`, `isIndeterminate`, and `isFinished`, so code using only those properties is unchanged.
+
+- `ProgressHandler` now receives a `Request.Progress`.
+- `Request.uploadProgress` and `Request.downloadProgress` are now `Request.Progress` values rather than Foundation `Progress` instances.
+- The `uploadProgress(bufferingPolicy:)` and `downloadProgress(bufferingPolicy:)` streams now produce `Request.Progress` values.
+
+To keep using a Foundation `Progress`, for instance to compose it with other work or bind it to UI, create your own and update it from the reported values. Inside a `Request` subclass or extension, `Progress` now refers to `Request.Progress`, so spell Foundation's type `Foundation.Progress` there.
+
+```swift
+// Alamofire 5
+AF.download(url)
+    .downloadProgress { progress in
+        print(progress.completedUnitCount, progress.totalUnitCount)
+        progressView.observedProgress = progress
+    }
+
+// Alamofire 6
+let progress = Progress(totalUnitCount: 0)
+progressView.observedProgress = progress
+
+AF.download(url)
+    .downloadProgress { transfer in
+        print(transfer.completedBytes, transfer.totalBytes)
+        progress.totalUnitCount = transfer.totalBytes
+        progress.completedUnitCount = transfer.completedBytes
+    }
+```
+
 ### Other Deprecated APIs Removed
 - `Session.defaultEventMonitors` has been removed. Use `[AlamofireNotifications()]` directly.
 - The `DisabledEvaluator` typealias has been removed. Use `DisabledTrustEvaluator`.

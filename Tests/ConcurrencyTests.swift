@@ -826,8 +826,8 @@ struct ClosureAPIConcurrencyTests {
         async let response = request.serializingDecodable(TestResponse.self).response
 
         let values: (httpResponses: [HTTPURLResponse],
-                     uploadProgresses: [Progress],
-                     downloadProgresses: [Progress],
+                     uploadProgresses: [Request.Progress],
+                     downloadProgresses: [Request.Progress],
                      requests: [URLRequest],
                      tasks: [URLSessionTask],
                      descriptions: [String],

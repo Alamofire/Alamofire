@@ -196,10 +196,9 @@ public final class DownloadRequest: Request, @unchecked Sendable {
     ///   - bytesWritten:              Total bytes written so far.
     ///   - totalBytesExpectedToWrite: Total bytes expected to write.
     func updateDownloadProgress(bytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        downloadProgress.totalUnitCount = totalBytesExpectedToWrite
-        downloadProgress.completedUnitCount += bytesWritten
-
-        downloadProgressHandler?.queue.async { self.downloadProgressHandler?.handler(self.downloadProgress) }
+        updateDownloadProgress { current in
+            Progress(completedBytes: current.completedBytes + bytesWritten, totalBytes: totalBytesExpectedToWrite)
+        }
     }
 
     override func reportUnreportedProgress(of task: URLSessionTask) {
@@ -208,7 +207,7 @@ public final class DownloadRequest: Request, @unchecked Sendable {
         // At completion, the received count includes any resumed bytes and, like `didWriteData`, counts decoded bytes.
         let expected = task.countOfBytesExpectedToReceive
         let received = min(task.countOfBytesReceived, expected)
-        let reported = downloadProgress.completedUnitCount
+        let reported = downloadProgress.completedBytes
         guard expected > 0, received > reported else { return }
 
         updateDownloadProgress(bytesWritten: received - reported, totalBytesExpectedToWrite: expected)

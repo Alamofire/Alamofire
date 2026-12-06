@@ -41,7 +41,7 @@ Alamofire is an HTTP networking library written in Swift.
 - [x] Download File using Request or Resume Data
 - [x] Authentication with `URLCredential`
 - [x] HTTP Response Validation
-- [x] Upload and Download Progress Closures with Progress
+- [x] Upload and Download Progress Reporting
 - [x] cURL Command Output
 - [x] Dynamically Adapt and Retry Requests
 - [x] TLS Certificate and Public Key Pinning

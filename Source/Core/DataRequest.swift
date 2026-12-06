@@ -126,10 +126,7 @@ public class DataRequest: Request, @unchecked Sendable {
         let totalBytesReceived = Int64(data?.count ?? 0)
         let totalBytesExpected = task?.response?.expectedContentLength ?? NSURLSessionTransferSizeUnknown
 
-        downloadProgress.totalUnitCount = totalBytesExpected
-        downloadProgress.completedUnitCount = totalBytesReceived
-
-        downloadProgressHandler?.queue.async { self.downloadProgressHandler?.handler(self.downloadProgress) }
+        updateDownloadProgress { _ in Progress(completedBytes: totalBytesReceived, totalBytes: totalBytesExpected) }
     }
 
     /// Validates the request, using the specified closure.

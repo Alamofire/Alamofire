@@ -318,7 +318,9 @@ public enum State {
 
 #### Progress
 
-In order to track the progress of a request, `Request` offers a both `uploadProgress` and `downloadProgress` properties as well as closure-based `uploadProgress` and `downloadProgress` methods. Like all closure-based `Request` APIs, the progress APIs can be chained off of the `Request` with other methods. Also like the other closure-based APIs, they should be added to a request _before_ adding any response handlers, like `responseDecodable`.
+In order to track the progress of a request, `Request` offers both `uploadProgress` and `downloadProgress` properties as well as closure-based `uploadProgress` and `downloadProgress` methods. Like all closure-based `Request` APIs, the progress APIs can be chained off of the `Request` with other methods. Also like the other closure-based APIs, they should be added to a request _before_ adding any response handlers, like `responseDecodable`.
+
+Progress is reported as a `Request.Progress` value, which contains the `completedBytes` and `totalBytes` of the transfer, as well as the `fractionCompleted`, `isIndeterminate`, and `isFinished` conveniences. `totalBytes` is `-1` when the size of the transfer is unknown.
 
 ```swift
 AF.request(...)
@@ -330,6 +332,18 @@ AF.request(...)
     }
     .responseDecodable(of: DecodableType.self) { response in
         debugPrint(response)
+    }
+```
+
+To drive a Foundation `Progress`, for instance to compose it with other work or bind it to a `ProgressView`, update your own instance from the reported values:
+
+```swift
+let progress = Progress(totalUnitCount: 0)
+
+AF.download(...)
+    .downloadProgress { transfer in
+        progress.totalUnitCount = transfer.totalBytes
+        progress.completedUnitCount = transfer.completedBytes
     }
 ```
 
@@ -1509,7 +1523,7 @@ One observer setting `automaticallyCancelling` to `false` does not affect other 
 
 ### Value Stream Handlers
 
-Alamofire provides various handlers for internal values which are produced asynchronously, such as `Progress` values, `URLRequest`s and `URLSessionTask`s, as well as cURL descriptions of the request each time a new request is issued. Alamofire's concurrency support now exposes these handlers as `StreamOf` values that can be used to asynchronously observe the received values. For instance, if you wanted to print each cURL description produced by a request:
+Alamofire provides various handlers for internal values which are produced asynchronously, such as upload and download progress, `URLRequest`s and `URLSessionTask`s, as well as cURL descriptions of the request each time a new request is issued. Alamofire's concurrency support now exposes these handlers as `StreamOf` values that can be used to asynchronously observe the received values. For instance, if you wanted to print each cURL description produced by a request:
 
 ```swift
 let request = AF.request(...)
