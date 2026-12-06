@@ -32,7 +32,7 @@ import Testing
 /// the captured value itself. Each member access takes the lock separately, so a series of accesses isn't atomic,
 /// which is fine for checking a value once the callbacks that set it have finished.
 @dynamicMemberLookup
-final class Capture<Value>: Sendable {
+final class Capture<Value: Sendable>: Sendable {
     private let protected: Protected<Value>
 
     /// Creates a capture holding `value`.
@@ -53,23 +53,23 @@ final class Capture<Value>: Sendable {
 
     /// Mutates the captured value in place while holding the lock.
     @discardableResult
-    func write<Result>(_ closure: (inout Value) throws -> Result) rethrows -> Result {
+    func write<Result, E: Error>(_ closure: (inout sending Value) throws(E) -> sending Result) throws(E) -> sending Result {
         try protected.write(closure)
     }
 
     /// Reads a property of the captured value.
-    subscript<Property>(dynamicMember keyPath: KeyPath<Value, Property>) -> Property {
+    subscript<Property: Sendable>(dynamicMember keyPath: KeyPath<Value, Property> & Sendable) -> Property {
         protected.read { $0[keyPath: keyPath] }
     }
 
     /// Reads a property of a captured optional value, or `nil` if nothing was captured.
-    subscript<Wrapped, Property>(dynamicMember keyPath: KeyPath<Wrapped, Property>) -> Property? where Value == Wrapped? {
+    subscript<Wrapped, Property: Sendable>(dynamicMember keyPath: KeyPath<Wrapped, Property> & Sendable) -> Property? where Value == Wrapped? {
         protected.read { $0?[keyPath: keyPath] }
     }
 
     /// Reads an optional property of a captured optional value, flattened to a single optional, so
     /// `#expect(response.data == nil)` checks the property rather than whether a value was captured.
-    subscript<Wrapped, Property>(dynamicMember keyPath: KeyPath<Wrapped, Property?>) -> Property? where Value == Wrapped? {
+    subscript<Wrapped, Property: Sendable>(dynamicMember keyPath: KeyPath<Wrapped, Property?> & Sendable) -> Property? where Value == Wrapped? {
         protected.read { $0?[keyPath: keyPath] ?? nil }
     }
 }

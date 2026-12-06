@@ -24,7 +24,7 @@
 
 @testable import Alamofire
 
-extension Protected {
+extension Protected where Value: Sendable {
     var value: Value {
         read { $0 }
     }

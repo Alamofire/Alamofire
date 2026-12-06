@@ -49,8 +49,8 @@ public final class OfflineRetrier: RequestAdapter, RequestRetrier, RequestInterc
 
     fileprivate struct State {
         let maximumWait: DispatchTimeInterval
-        let isOfflineError: (_ error: any Error) -> Bool
-        let monitorCreator: () -> PathMonitor
+        let isOfflineError: @Sendable (_ error: any Error) -> Bool
+        let monitorCreator: @Sendable () -> PathMonitor
 
         var timeoutWorkItem: DispatchWorkItem?
         var currentMonitor: PathMonitor?
@@ -68,7 +68,7 @@ public final class OfflineRetrier: RequestAdapter, RequestRetrier, RequestInterc
     ///   - isOfflineError: Predicate closure used to determine whether a particular `any Error` indicates connectivity
     ///                     is offline. Returning `false` moves to the next retrier, if any.
     ///
-    public init(monitor: @autoclosure @escaping () -> NWPathMonitor = NWPathMonitor(),
+    public init(monitor: @autoclosure @escaping @Sendable () -> NWPathMonitor = NWPathMonitor(),
                 maximumWait: DispatchTimeInterval = OfflineRetrier.defaultWait,
                 isOfflineError: @escaping @Sendable (_ error: any Error) -> Bool = OfflineRetrier.defaultIsOfflineError) {
         state = Protected(State(maximumWait: maximumWait, isOfflineError: isOfflineError) { PathMonitor(monitor()) })
@@ -104,7 +104,7 @@ public final class OfflineRetrier: RequestAdapter, RequestRetrier, RequestInterc
         self.init(monitor: NWPathMonitor(prohibitedInterfaceTypes: prohibitedInterfaceTypes), maximumWait: maximumWait, isOfflineError: isOfflineError)
     }
 
-    init(monitor: @autoclosure @escaping () -> PathMonitor,
+    init(monitor: @autoclosure @escaping @Sendable () -> PathMonitor,
          maximumWait: DispatchTimeInterval,
          isOfflineError: @escaping @Sendable (_ error: any Error) -> Bool = OfflineRetrier.defaultIsOfflineError) {
         state = Protected(State(maximumWait: maximumWait, isOfflineError: isOfflineError, monitorCreator: monitor))
@@ -188,7 +188,7 @@ extension RequestInterceptor where Self == OfflineRetrier {
     ///                     is offline. Returning `false` moves to the next retrier, if any.
     ///
     public static func offlineRetrier(
-        monitor: @autoclosure @escaping () -> NWPathMonitor = NWPathMonitor(),
+        monitor: @autoclosure @escaping @Sendable () -> NWPathMonitor = NWPathMonitor(),
         maximumWait: DispatchTimeInterval = OfflineRetrier.defaultWait,
         isOfflineError: @escaping @Sendable (_ error: any Error) -> Bool = OfflineRetrier.defaultIsOfflineError
     ) -> OfflineRetrier {
@@ -230,7 +230,7 @@ extension RequestInterceptor where Self == OfflineRetrier {
     }
 
     static func offlineRetrier(
-        monitor: @autoclosure @escaping () -> PathMonitor,
+        monitor: @autoclosure @escaping @Sendable () -> PathMonitor,
         maximumWait: DispatchTimeInterval
     ) -> OfflineRetrier {
         OfflineRetrier(monitor: monitor(), maximumWait: maximumWait)
@@ -238,15 +238,15 @@ extension RequestInterceptor where Self == OfflineRetrier {
 }
 
 /// Internal abstraction for starting and stopping a path monitor. Used for testing.
-struct PathMonitor {
+struct PathMonitor: Sendable {
     enum Result {
         case pathAvailable, timeout
     }
 
     /// Starts the listener's work. Ensure work is properly cancellable in `stop()` in case of cancellation
-    var start: (_ queue: DispatchQueue, _ onResult: @escaping @Sendable (_ result: Result) -> Void) -> Void
+    var start: @Sendable (_ queue: DispatchQueue, _ onResult: @escaping @Sendable (_ result: Result) -> Void) -> Void
     /// Stops the listener. Ensure ongoing work is cancelled.
-    var stop: () -> Void
+    var stop: @Sendable () -> Void
 
     func startListening(on queue: DispatchQueue, onResult: @escaping @Sendable (_ result: Result) -> Void) {
         start(queue, onResult)

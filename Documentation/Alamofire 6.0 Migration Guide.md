@@ -217,3 +217,7 @@ try trust.af.validate(policy: policy) { status, result in
 // Alamofire 6
 try trust.af.evaluate(afterApplying: policy)
 ```
+
+### `Sendable` Changes
+- `OfflineRetrier`'s initializers and `offlineRetrier(monitor:maximumWait:isOfflineError:)` now take a `@Sendable` `monitor` autoclosure, since it's called each time a request needs to wait for connectivity.
+- `Request.State` and `AuthenticationInterceptor.RefreshWindow` are now `Sendable`.

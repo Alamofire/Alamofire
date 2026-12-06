@@ -238,13 +238,13 @@ struct UploadMultipartFormDataTestCase {
 
         let expectation = Completion("multipart form data upload should succeed")
 
-        let formData = Capture<MultipartFormData?>()
+        let formDataContentType = Capture<String?>()
         let response = Capture<DataResponse<Data?, AFError>?>()
 
         // When
         session.upload(multipartFormData: { multipartFormData in
                            multipartFormData.append(uploadData, withName: "upload_data")
-                           formData.value = multipartFormData
+                           formDataContentType.value = multipartFormData.contentType
                        },
                        to: url)
             .response { resp in
@@ -262,9 +262,9 @@ struct UploadMultipartFormDataTestCase {
 
         if
             let request = response.request,
-            let multipartFormData = formData.value,
+            let expectedContentType = formDataContentType.value,
             let contentType = request.value(forHTTPHeaderField: "Content-Type") {
-            #expect(contentType == multipartFormData.contentType)
+            #expect(contentType == expectedContentType)
         } else {
             Issue.record("Content-Type header value should not be nil")
         }
@@ -279,14 +279,14 @@ struct UploadMultipartFormDataTestCase {
 
         let expectation = Completion("multipart form data upload should succeed")
 
-        let formData = Capture<MultipartFormData?>()
+        let formDataContentType = Capture<String?>()
         let generatedURL = Capture<URL?>()
         let response = Capture<DataResponse<Data?, AFError>?>()
 
         // When
         let upload = session.upload(multipartFormData: { multipartFormData in
                                         multipartFormData.append(uploadData, withName: "upload_data")
-                                        formData.value = multipartFormData
+                                        formDataContentType.value = multipartFormData.contentType
                                     },
                                     to: url)
 
@@ -308,9 +308,9 @@ struct UploadMultipartFormDataTestCase {
 
         if
             let request = response.request,
-            let multipartFormData = formData.value,
+            let expectedContentType = formDataContentType.value,
             let contentType = request.value(forHTTPHeaderField: "Content-Type") {
-            #expect(contentType == multipartFormData.contentType)
+            #expect(contentType == expectedContentType)
             #expect(url == generatedURL.value)
         } else {
             Issue.record("Content-Type header value should not be nil")
@@ -460,13 +460,13 @@ struct UploadMultipartFormDataTestCase {
 
         let expectation = Completion("multipart form data upload should succeed")
 
-        let formData = Capture<MultipartFormData?>()
+        let formDataContentType = Capture<String?>()
         let response = Capture<DataResponse<Data?, AFError>?>()
 
         // When
         let request = session.upload(multipartFormData: { multipartFormData in
                                          multipartFormData.append(uploadData, withName: "upload_data")
-                                         formData.value = multipartFormData
+                                         formDataContentType.value = multipartFormData.contentType
                                      },
                                      to: Endpoint.method(.post))
             .response { resp in
@@ -484,9 +484,9 @@ struct UploadMultipartFormDataTestCase {
 
         if
             let request = response.request,
-            let multipartFormData = formData.value,
+            let expectedContentType = formDataContentType.value,
             let contentType = request.value(forHTTPHeaderField: "Content-Type") {
-            #expect(contentType == multipartFormData.contentType, "Content-Type header value should match")
+            #expect(contentType == expectedContentType, "Content-Type header value should match")
         } else {
             Issue.record("Content-Type header value should not be nil")
         }
@@ -533,12 +533,12 @@ struct UploadMultipartFormDataTestCase {
 
         let expectation = Completion("multipart form data upload should succeed")
         let response = Capture<DataResponse<Data?, AFError>?>()
-        let formData = Capture<MultipartFormData?>()
+        let formDataContentType = Capture<String?>()
 
         // When
         let request = session.upload(multipartFormData: { multipartFormData in
                                          multipartFormData.append(uploadData, withName: "upload_data")
-                                         formData.value = multipartFormData
+                                         formDataContentType.value = multipartFormData.contentType
                                      },
                                      to: Endpoint.method(.post),
                                      usingThreshold: 0).response { resp in
@@ -558,9 +558,9 @@ struct UploadMultipartFormDataTestCase {
 
         if
             let request = response.request,
-            let multipartFormData = formData.value,
+            let expectedContentType = formDataContentType.value,
             let contentType = request.value(forHTTPHeaderField: "Content-Type") {
-            #expect(contentType == multipartFormData.contentType, "Content-Type header value should match")
+            #expect(contentType == expectedContentType, "Content-Type header value should match")
         } else {
             Issue.record("Content-Type header value should not be nil")
         }

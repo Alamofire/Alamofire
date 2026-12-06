@@ -638,8 +638,8 @@ struct StaticAccessorTests {
 /// Class which captures the output of any underlying `RequestInterceptor`.
 final class InspectorInterceptor<Interceptor: RequestInterceptor>: RequestInterceptor, Sendable {
     private struct State {
-        let onAdaptation: ((_ result: Result<URLRequest, any Error>) -> Void)?
-        let onRetry: ((_ retryResult: RetryResult) -> Void)?
+        let onAdaptation: (@Sendable (_ result: Result<URLRequest, any Error>) -> Void)?
+        let onRetry: (@Sendable (_ retryResult: RetryResult) -> Void)?
 
         var adaptations: [Adaptation] = []
         var retries: [Retry] = []
@@ -676,8 +676,8 @@ final class InspectorInterceptor<Interceptor: RequestInterceptor>: RequestInterc
     var retryCalledCount: Int { state.read(\.retries.count) }
 
     init(_ interceptor: Interceptor,
-         onAdaptation: ((_ result: Result<URLRequest, any Error>) -> Void)? = nil,
-         onRetry: ((_ retryResult: RetryResult) -> Void)? = nil) {
+         onAdaptation: (@Sendable (_ result: Result<URLRequest, any Error>) -> Void)? = nil,
+         onRetry: (@Sendable (_ retryResult: RetryResult) -> Void)? = nil) {
         self.interceptor = interceptor
         state = Protected(State(onAdaptation: onAdaptation, onRetry: onRetry))
     }

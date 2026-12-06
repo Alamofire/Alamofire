@@ -30,7 +30,7 @@ open class SessionDelegate: NSObject, @unchecked Sendable {
 
     weak var stateProvider: any SessionStateProvider?
     var eventMonitor: any EventMonitor?
-    var sessionInvalidationCleanup = Protected<(() -> Void)?>(nil)
+    var sessionInvalidationCleanup = Protected<(@Sendable () -> Void)?>(nil)
 
     /// Creates an instance from the given `FileManager`.
     ///
@@ -69,7 +69,7 @@ protocol SessionStateProvider: AnyObject, Sendable {
 
     func request(for task: URLSessionTask) -> Request?
     func didGatherMetricsForTask(_ task: URLSessionTask)
-    func didCompleteTask(_ task: URLSessionTask, completion: @escaping () -> Void)
+    func didCompleteTask(_ task: URLSessionTask, completion: @escaping @Sendable () -> Void)
     func credential(for task: URLSessionTask, in protectionSpace: URLProtectionSpace) -> URLCredential?
     func cancelRequestsForSessionInvalidation(with error: any Error?)
 }

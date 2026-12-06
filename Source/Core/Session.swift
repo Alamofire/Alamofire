@@ -89,7 +89,7 @@ open class Session: @unchecked Sendable {
         /// `Set` of currently active `Request`s.
         var activeRequests: Set<Request> = []
         /// Completion events awaiting `URLSessionTaskMetrics`.
-        var waitingCompletions: [URLSessionTask: () -> Void] = [:]
+        var waitingCompletions: [URLSessionTask: @Sendable () -> Void] = [:]
     }
 
     let mutableState = Protected(MutableState())
@@ -231,11 +231,12 @@ open class Session: @unchecked Sendable {
 
     deinit {
         let requests = mutableState.read(\.activeRequests)
-        delegate.sessionInvalidationCleanup.write {
+        let cleanup: @Sendable () -> Void = {
             for request in requests where !request.isComplete {
                 request.finish(error: .sessionDeinitialized)
             }
         }
+        delegate.sessionInvalidationCleanup.write(cleanup)
 
         session.invalidateAndCancel()
     }
@@ -1298,7 +1299,7 @@ extension Session: SessionStateProvider {
     func didGatherMetricsForTask(_ task: URLSessionTask) {
         dispatchPrecondition(condition: .onQueue(rootQueue))
 
-        let completion: (() -> Void)? = mutableState.write { mutableState in
+        let completion: (@Sendable () -> Void)? = mutableState.write { mutableState in
             let didDisassociate = mutableState.requestTaskMap.disassociateIfNecessaryAfterGatheringMetricsForTask(task)
 
             if didDisassociate {
@@ -1312,7 +1313,7 @@ extension Session: SessionStateProvider {
         completion?()
     }
 
-    func didCompleteTask(_ task: URLSessionTask, completion: @escaping () -> Void) {
+    func didCompleteTask(_ task: URLSessionTask, completion: @escaping @Sendable () -> Void) {
         dispatchPrecondition(condition: .onQueue(rootQueue))
 
         let immediatelyPerformCompletion = mutableState.write { mutableState in

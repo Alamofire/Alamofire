@@ -21,109 +21,82 @@
 //  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 //  THE SOFTWARE.
 //
-
-import Foundation
-
-private protocol Lock: Sendable {
-    func lock()
-    func unlock()
-}
-
-extension Lock {
-    /// Executes a closure returning a value while acquiring the lock.
-    ///
-    /// - Parameter closure: The closure to run.
-    ///
-    /// - Returns:           The value the closure generated.
-    func around<T>(_ closure: () throws -> T) rethrows -> T {
-        lock(); defer { unlock() }
-        return try closure()
-    }
-
-    /// Execute a closure while acquiring the lock.
-    ///
-    /// - Parameter closure: The closure to run.
-    func around(_ closure: () throws -> Void) rethrows {
-        lock(); defer { unlock() }
-        try closure()
-    }
-}
-
 #if canImport(Darwin)
-// Number of Apple engineers who insisted on inspecting this: 5
-/// An `os_unfair_lock` wrapper.
-final class UnfairLock: Lock, @unchecked Sendable {
-    private let unfairLock: os_unfair_lock_t
-
-    init() {
-        unfairLock = .allocate(capacity: 1)
-        unfairLock.initialize(to: os_unfair_lock())
-    }
-
-    deinit {
-        unfairLock.deinitialize(count: 1)
-        unfairLock.deallocate()
-    }
-
-    fileprivate func lock() {
-        os_unfair_lock_lock(unfairLock)
-    }
-
-    fileprivate func unlock() {
-        os_unfair_lock_unlock(unfairLock)
-    }
-}
-
-#elseif canImport(Foundation)
-extension NSLock: Lock {}
+import os
 #else
-#error("This platform needs a Lock-conforming type without Foundation.")
+import Synchronization
 #endif
 
-/// A thread-safe wrapper around a value.
-final class Protected<Value> {
+/// A thread-safe wrapper around a value, with the same `sending`-based safety as `Mutex`: values move into and out of
+/// the lock in disconnected regions, so non-`Sendable` state can't escape it.
+final class Protected<Value>: Sendable {
     #if canImport(Darwin)
-    private let lock = UnfairLock()
-    #elseif canImport(Foundation)
-    private let lock = NSLock()
+    // `Mutex` requires iOS 18, and `OSAllocatedUnfairLock` can't vend its state as `sending`, so the value is stored
+    // beside the lock, as `Mutex` stores its own.
+    private let lock = OSAllocatedUnfairLock()
+    private nonisolated(unsafe) var value: Value
     #else
-    #error("This platform needs a Lock-conforming type without Foundation.")
+    private let mutex: Mutex<Value>
     #endif
 
-    private nonisolated(unsafe) var value: Value
-
-    init(_ value: Value) {
+    init(_ value: consuming sending Value) {
+        #if canImport(Darwin)
         self.value = value
+        #else
+        mutex = Mutex(value)
+        #endif
     }
 
-    /// Synchronously read or transform the contained value.
+    /// Synchronously read the contained value while holding the lock.
     ///
-    /// - Parameter closure: The closure to execute.
+    /// - Parameter body: The closure to execute.
     ///
-    /// - Returns:           The return value of the closure passed.
-    func read<U>(_ closure: (Value) throws -> U) rethrows -> U {
-        try lock.around { try closure(self.value) }
+    /// - Returns:        The return value of the closure passed.
+    func read<Result: ~Copyable, E: Error>(_ body: (inout sending Value) throws(E) -> sending Result) throws(E) -> sending Result {
+        try withLock(body)
     }
 
-    /// Synchronously modify the protected value.
+    /// Synchronously modify the contained value while holding the lock.
     ///
-    /// - Parameter closure: The closure to execute.
+    /// - Parameter body: The closure to execute.
     ///
-    /// - Returns:           The modified value.
+    /// - Returns:        The return value of the closure passed.
     @discardableResult
-    func write<U>(_ closure: (inout Value) throws -> U) rethrows -> U {
-        try lock.around { try closure(&self.value) }
+    func write<Result: ~Copyable, E: Error>(_ body: (inout sending Value) throws(E) -> sending Result) throws(E) -> sending Result {
+        try withLock(body)
     }
 
-    /// Synchronously update the protected value.
-    ///
-    /// - Parameter value: The `Value`.
-    func write(_ value: Value) {
-        write { $0 = value }
+    private func withLock<Result: ~Copyable, E: Error>(_ body: (inout sending Value) throws(E) -> sending Result) throws(E) -> sending Result {
+        #if canImport(Darwin)
+        lock.lock()
+        defer { lock.unlock() }
+
+        return try body(&value)
+        #else
+        return try mutex.withLock(body)
+        #endif
     }
 }
 
-extension Protected: Sendable {}
+extension Protected where Value: Sendable {
+    /// Synchronously replace the contained value.
+    ///
+    /// - Parameter newValue: The new `Value`.
+    func write(_ newValue: Value) {
+        write { $0 = newValue }
+    }
+}
+
+extension Protected {
+    /// Synchronously read a `Sendable` property of the contained value.
+    ///
+    /// - Parameter keyPath: The `KeyPath` of the property to read.
+    ///
+    /// - Returns:           The value of the property.
+    func read<Property: Sendable>(_ keyPath: any KeyPath<Value, Property> & Sendable) -> Property {
+        read { $0[keyPath: keyPath] }
+    }
+}
 
 extension Protected where Value == Request.MutableState {
     /// Attempts to transition to the passed `State`.
@@ -132,10 +105,10 @@ extension Protected where Value == Request.MutableState {
     ///
     /// - Returns:         Whether the transition occurred.
     func attemptToTransitionTo(_ state: Request.State) -> Bool {
-        lock.around {
-            guard value.state.canTransitionTo(state) else { return false }
+        write { mutableState in
+            guard mutableState.state.canTransitionTo(state) else { return false }
 
-            value.state = state
+            mutableState.state = state
 
             return true
         }
@@ -145,18 +118,6 @@ extension Protected where Value == Request.MutableState {
     ///
     /// - Parameter perform: The closure to perform while locked.
     func withState(perform: (Request.State) -> Void) {
-        lock.around { perform(value.state) }
-    }
-}
-
-extension Protected: Equatable where Value: Equatable {
-    static func ==(lhs: Protected<Value>, rhs: Protected<Value>) -> Bool {
-        lhs.read { left in rhs.read { right in left == right }}
-    }
-}
-
-extension Protected: Hashable where Value: Hashable {
-    func hash(into hasher: inout Hasher) {
-        read { hasher.combine($0) }
+        read { perform($0.state) }
     }
 }

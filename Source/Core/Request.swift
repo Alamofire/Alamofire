@@ -29,7 +29,7 @@ import Foundation
 public class Request: @unchecked Sendable {
     /// State of the `Request`, with managed transitions between states set when calling `resume()`, `suspend()`, or
     /// `cancel()` on the `Request`.
-    public enum State {
+    public enum State: Sendable {
         /// Initial state of the `Request`.
         case initialized
         /// `State` set when `resume()` is called. Any tasks created for the `Request` will have `resume()` called on
@@ -137,7 +137,7 @@ public class Request: @unchecked Sendable {
         /// representation in the state machine in the future.
         var isFinishing = false
         /// Actions to run when requests are finished. Use for concurrency support.
-        var finishHandlers: [() -> Void] = []
+        var finishHandlers: [@Sendable () -> Void] = []
     }
 
     /// Protected `MutableState` value that provides thread-safe access to state values.
@@ -1131,7 +1131,7 @@ public class Request: @unchecked Sendable {
     /// Adds a `finishHandler` closure to be called when the request completes.
     ///
     /// - Parameter closure: Closure to be called when the request finishes.
-    func onFinish(perform finishHandler: @escaping () -> Void) {
+    func onFinish(perform finishHandler: @escaping @Sendable () -> Void) {
         let shouldImmediatelyExecute = mutableState.write { mutableState in
             if mutableState.state == .finished {
                 return true

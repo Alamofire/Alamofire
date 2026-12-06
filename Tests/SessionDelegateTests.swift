@@ -181,8 +181,8 @@ struct SessionDelegateTestCase {
         #expect(resumedTaskRequest.read { $0 } != nil)
         #expect(completedTaskRequest.read { $0 } != nil)
         #expect(completedRequest.read { $0 } != nil)
-        #expect(resumedRequest == completedRequest)
-        #expect(resumedTaskRequest == completedTaskRequest)
+        #expect(resumedRequest.value == completedRequest.value)
+        #expect(resumedTaskRequest.value == completedTaskRequest.value)
         #expect(requestResponse.response?.statusCode == 200)
     }
 
@@ -237,8 +237,8 @@ struct SessionDelegateTestCase {
         #expect(resumedTaskRequest.read { $0 } != nil)
         #expect(completedTaskRequest.read { $0 } != nil)
         #expect(completedRequest.read { $0 } != nil)
-        #expect(resumedRequest == completedRequest)
-        #expect(resumedTaskRequest == completedTaskRequest)
+        #expect(resumedRequest.value == completedRequest.value)
+        #expect(resumedTaskRequest.value == completedTaskRequest.value)
         #expect(requestResponse.response?.statusCode == 200)
     }
 }

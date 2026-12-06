@@ -67,10 +67,12 @@ struct OfflineRetrierTests {
         let didStop = Protected(false)
         let pathAvailable: Protected<DispatchWorkItem?> = .init(nil)
         let monitor = PathMonitor { queue, onResult in
-            let work = DispatchWorkItem { onResult(.pathAvailable) }
-            pathAvailable.write(work)
-            // Given: path available after one second.
-            queue.asyncAfter(deadline: .now() + .seconds(1), execute: work)
+            pathAvailable.write { pathAvailable in
+                let work = DispatchWorkItem { onResult(.pathAvailable) }
+                pathAvailable = work
+                // Given: path available after one second.
+                queue.asyncAfter(deadline: .now() + .seconds(1), execute: work)
+            }
         } stop: {
             pathAvailable.write { $0?.cancel() }
             didStop.write(true)
@@ -96,10 +98,12 @@ struct OfflineRetrierTests {
         let didStop = Protected(false)
         let pathAvailable: Protected<DispatchWorkItem?> = .init(nil)
         let monitor = PathMonitor { queue, onResult in
-            let work = DispatchWorkItem { onResult(.pathAvailable) }
-            pathAvailable.write(work)
-            // Given: path available after ten milliseconds.
-            queue.asyncAfter(deadline: .now() + .milliseconds(10), execute: work)
+            pathAvailable.write { pathAvailable in
+                let work = DispatchWorkItem { onResult(.pathAvailable) }
+                pathAvailable = work
+                // Given: path available after ten milliseconds.
+                queue.asyncAfter(deadline: .now() + .milliseconds(10), execute: work)
+            }
         } stop: {
             pathAvailable.write { $0?.cancel() }
             didStop.write(true)
@@ -129,10 +133,12 @@ struct OfflineRetrierTests {
         let didStop = Protected(false)
         let pathAvailable: Protected<DispatchWorkItem?> = .init(nil)
         let monitor = PathMonitor { queue, onResult in
-            let work = DispatchWorkItem { onResult(.pathAvailable) }
-            pathAvailable.write(work)
-            // Given: path available after ten milliseconds.
-            queue.asyncAfter(deadline: .now() + .milliseconds(10), execute: work)
+            pathAvailable.write { pathAvailable in
+                let work = DispatchWorkItem { onResult(.pathAvailable) }
+                pathAvailable = work
+                // Given: path available after ten milliseconds.
+                queue.asyncAfter(deadline: .now() + .milliseconds(10), execute: work)
+            }
         } stop: {
             pathAvailable.write { $0?.cancel() }
             didStop.write(true)
@@ -174,10 +180,12 @@ struct OfflineRetrierTests {
         let didStop = Protected(false)
         let pathAvailable: Protected<DispatchWorkItem?> = .init(nil)
         let monitor = PathMonitor { queue, onResult in
-            let work = DispatchWorkItem { onResult(.pathAvailable) }
-            pathAvailable.write(work)
-            // Given: path available after one second.
-            queue.asyncAfter(deadline: .now() + .seconds(1), execute: work)
+            pathAvailable.write { pathAvailable in
+                let work = DispatchWorkItem { onResult(.pathAvailable) }
+                pathAvailable = work
+                // Given: path available after one second.
+                queue.asyncAfter(deadline: .now() + .seconds(1), execute: work)
+            }
         } stop: {
             pathAvailable.write { $0?.cancel() }
             didStop.write(true)

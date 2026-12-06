@@ -169,7 +169,7 @@ public final class AuthenticationInterceptor<AuthenticatorType>: RequestIntercep
     /// refresh, the `AuthenticationInterceptor` compares the timestamp history of previous refresh calls against the
     /// `RefreshWindow`. If more refreshes have occurred within the refresh window than allowed, the refresh is
     /// cancelled and an `AuthorizationError.excessiveRefresh` error is thrown.
-    public struct RefreshWindow {
+    public struct RefreshWindow: Sendable {
         /// `TimeInterval` defining the duration of the time window before the current time in which the number of
         /// refresh attempts is compared against `maximumAttempts`. For example, if `interval` is 30 seconds, then the
         /// `RefreshWindow` represents the past 30 seconds. If more attempts occurred in the past 30 seconds than

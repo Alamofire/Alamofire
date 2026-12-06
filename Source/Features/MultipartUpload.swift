@@ -50,6 +50,8 @@ final class MultipartUpload: @unchecked Sendable { // Must be @unchecked due to 
         self.encodingMemoryThreshold = encodingMemoryThreshold
         self.request = request
         fileManager = multipartFormData.fileManager
+        // Callers give up `multipartFormData` when uploading it, so it's only accessed here, while holding the lock.
+        nonisolated(unsafe) let multipartFormData = multipartFormData
         self.multipartFormData = Protected(multipartFormData)
     }
 
