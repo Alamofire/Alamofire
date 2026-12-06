@@ -83,4 +83,44 @@ struct InternalRequestTests {
         #expect(compressedData == Data([0x78, 0x5E, 0x63, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01]))
     }
     #endif
+
+    @Test
+    func finishHandlerAddedToCancelledRequestWaitsForRequestToFinish() async {
+        // Given
+        let session = stored(Session.independent(startRequestsImmediately: false))
+        let request = session.request(.default)
+        let didFinish = Completion("finish handler called")
+        let wasCompleteWhenCalled = Capture<Bool?>()
+
+        // When
+        request.cancel()
+        request.onFinish {
+            wasCompleteWhenCalled.value = request.isComplete
+            didFinish.complete()
+        }
+
+        await didFinish.wait()
+
+        // Then
+        #expect(wasCompleteWhenCalled.value == true)
+    }
+
+    @Test
+    func finishHandlerAddedToFinishedCancelledRequestIsCalledImmediately() async {
+        // Given
+        let session = stored(Session.independent(startRequestsImmediately: false))
+        let request = session.request(.default)
+        let didComplete = Completion("response completed")
+        let wasCalledImmediately = Capture(false)
+
+        request.response { _ in didComplete.complete() }
+        request.cancel()
+        await didComplete.wait()
+
+        // When
+        request.onFinish { wasCalledImmediately.value = true }
+
+        // Then
+        #expect(wasCalledImmediately.value)
+    }
 }

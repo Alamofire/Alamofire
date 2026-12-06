@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name = 'Alamofire'
-  s.version = '5.12.2'
+  s.version = '5.13.0'
   s.license = 'MIT'
   s.summary = 'Elegant HTTP Networking in Swift'
   s.homepage = 'https://github.com/Alamofire/Alamofire'
@@ -24,6 +24,16 @@ Pod::Spec.new do |s|
   s.source_files = 'Source/**/*.swift'
 
   s.frameworks = 'CFNetwork'
+
+  s.pod_target_xcconfig = {
+    'SWIFT_STRICT_CONCURRENCY' => 'complete',
+    'SWIFT_UPCOMING_FEATURE_DISABLE_OUTWARD_ACTOR_ISOLATION' => 'YES',
+    'SWIFT_UPCOMING_FEATURE_EXISTENTIAL_ANY' => 'YES',
+    'SWIFT_UPCOMING_FEATURE_GLOBAL_ACTOR_ISOLATED_TYPES_USABILITY' => 'YES',
+    'SWIFT_UPCOMING_FEATURE_INFER_ISOLATED_CONFORMANCES' => 'YES',
+    'SWIFT_UPCOMING_FEATURE_INFER_SENDABLE_FROM_CAPTURES' => 'YES',
+    'SWIFT_UPCOMING_FEATURE_REGION_BASED_ISOLATION' => 'YES'
+  }
 
   s.resource_bundles = {'Alamofire' => ['Source/PrivacyInfo.xcprivacy']}
 end

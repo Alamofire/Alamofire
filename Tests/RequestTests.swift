@@ -1087,7 +1087,7 @@ struct RequestCURLDescriptionTestCase {
 
         // Then
         #expect(components.value?[0..<3] == ["$", "curl", "-v"])
-        #expect(components.value?.contains("-X") == true)
+        #expect(components.value?.contains("-X") == false)
         #expect(components.last == "\"\(url)\"")
     }
 
@@ -1112,7 +1112,7 @@ struct RequestCURLDescriptionTestCase {
         // Then
         #expect(isMainThread.value)
         #expect(components.value?[0..<3] == ["$", "curl", "-v"])
-        #expect(components.value?.contains("-X") == true)
+        #expect(components.value?.contains("-X") == false)
         #expect(components.last == "\"\(url)\"")
     }
 
@@ -1137,7 +1137,7 @@ struct RequestCURLDescriptionTestCase {
 
         // Then
         #expect(components.value?[0..<3] == ["$", "curl", "-v"])
-        #expect(components.value?.contains("-X") == true)
+        #expect(components.value?.contains("-X") == false)
         #expect(components.last == "\"\(url)\"")
         #expect(components.value?.sorted() == syncComponents.value?.sorted())
     }
@@ -1165,7 +1165,7 @@ struct RequestCURLDescriptionTestCase {
 
         // Then
         #expect(components.value?[0..<3] == ["$", "curl", "-v"])
-        #expect(components.value?.contains("-X") == true)
+        #expect(components.value?.contains("-X") == false)
         #expect(components.last == "\"\(url)\"")
         #expect(components.value?.sorted() == secondComponents.value?.sorted())
     }
@@ -1212,13 +1212,35 @@ struct RequestCURLDescriptionTestCase {
 
         // Then
         #expect(components.value?[0..<3] == ["$", "curl", "-v"])
-        #expect(components.value?.contains("-X") == true)
+        #expect(components.value?.contains("-X") == false)
         #expect(components.last == "\"\(url)\"")
 
         let acceptLanguageCount = components.value?.count(where: { $0.contains("Accept-Language") })
         #expect(acceptLanguageCount == 1, "command should contain a single Accept-Language header")
 
         #expect(cURLDescription.value?.range(of: "-H \"Accept-Language: en-GB\"") != nil)
+    }
+
+    @Test
+    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+    func headRequestCURLDescriptionUsesHeadOption() async {
+        // Given
+        let url = Endpoint.method(.head).url
+        let expectation = Completion("request should complete")
+        let components = Capture<[String]?>()
+
+        // When
+        session.request(url, method: .head).cURLDescription {
+            components.value = cURLCommandComponents(from: $0)
+            expectation.complete()
+        }
+
+        await expectation.wait()
+
+        // Then
+        #expect(components.value?[0..<4] == ["$", "curl", "-v", "-I"])
+        #expect(components.value?.contains("-X") == false)
+        #expect(components.last == "\"\(url)\"")
     }
 
     @Test
@@ -1267,7 +1289,7 @@ struct RequestCURLDescriptionTestCase {
 
         // Then
         #expect(components.value?[0..<3] == ["$", "curl", "-v"])
-        #expect(components.value?[3..<5] == ["-X", "POST"])
+        #expect(components.value?.contains("-X") == false)
 
         #expect(cURLDescription.value?.range(of: "-H \"Content-Type: application/json\"") != nil)
         #expect(cURLDescription.value?.range(of: "-d \"{") != nil)
@@ -1810,6 +1832,78 @@ struct RequestInstanceInterceptorTests {
         for combinedEvent in zip(sessionEvents, instanceEvents) {
             #expect(combinedEvent.0.event == combinedEvent.1.event)
             #expect(combinedEvent.0.date <= combinedEvent.1.date, "session event wasn't before instance event")
+        }
+    }
+}
+
+@Suite(.storesInstances)
+struct RequestCancellationDuringRetryTests {
+    /// When the instance is cancelled, relative to its retry.
+    enum Stage: CaseIterable {
+        /// While the retrier is deciding whether to retry. The retrier then retries.
+        case whileRetrierDecides
+        /// While the retry delay elapses. The delay is never waited on, as cancelling finishes the instance.
+        case duringRetryDelay
+        /// While the retried request is being adapted, before its task is created.
+        case whileAdaptingRetriedRequest
+    }
+
+    @Test(arguments: Stage.allCases)
+    func cancellingDataRequestWhileRetryIsPendingFinishesRequest(stage: Stage) async {
+        // Given
+        let session = stored(Session.independent())
+        let interceptor = HeldInterceptor(holdsRetriedAdapts: true)
+        let request = session.request(.status(500), interceptor: interceptor).validate()
+        let response = Task { await request.serializingData().response }
+
+        // When
+        await cancel(request, at: stage, using: interceptor)
+        let result = await withTimeout { await response.value }
+
+        // Then
+        #expect(result != nil)
+        #expect(result?.error != nil)
+        #expect(request.isCancelled)
+    }
+
+    @Test(arguments: Stage.allCases)
+    func cancellingDownloadRequestWhileRetryIsPendingFinishesRequest(stage: Stage) async {
+        // Given
+        let session = stored(Session.independent())
+        let interceptor = HeldInterceptor(holdsRetriedAdapts: true)
+        let request = session.download(.status(500), interceptor: interceptor).validate()
+        let response = Task { await request.serializingData().response }
+
+        // When
+        await cancel(request, at: stage, using: interceptor)
+        let result = await withTimeout { await response.value }
+
+        // Then
+        #expect(result != nil)
+        #expect(result?.error != nil)
+        #expect(request.isCancelled)
+    }
+
+    private func cancel(_ request: Request, at stage: Stage, using interceptor: HeldInterceptor) async {
+        var retries = interceptor.retries.makeAsyncIterator()
+        let completeRetry = await retries.next()
+
+        switch stage {
+        case .whileRetrierDecides:
+            request.cancel()
+            completeRetry?(.retry)
+        case .duringRetryDelay:
+            completeRetry?(.retryWithDelay(60))
+            // The retry decision is delivered on `rootQueue`, then handled by the request on `underlyingQueue`.
+            await request.underlyingQueue.pendingWork()
+            await request.underlyingQueue.pendingWork()
+            request.cancel()
+        case .whileAdaptingRetriedRequest:
+            completeRetry?(.retry)
+            var adapts = interceptor.retriedAdapts.makeAsyncIterator()
+            let continueAdapt = await adapts.next()
+            request.cancel()
+            continueAdapt?()
         }
     }
 }

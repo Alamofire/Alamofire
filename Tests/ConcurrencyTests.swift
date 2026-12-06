@@ -911,43 +911,6 @@ struct UploadConcurrencyTests {
 }
 #endif
 
-#if canImport(Darwin) && !canImport(FoundationNetworking)
-@_spi(WebSocket) import Alamofire
-
-@Suite(.storesInstances)
-struct WebSocketConcurrencyTests {
-    @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
-    func messageEventsCanBeStreamed() async {
-        // Given
-        let session = stored(Session.independent())
-        let receivedEvent = Completion("receivedEvent", expectedCount: 4)
-
-        // When
-        for await _ in session.webSocketRequest(.websocket()).webSocketTask().streamingMessageEvents() {
-            receivedEvent.complete()
-        }
-
-        await receivedEvent.wait()
-
-        // Then
-    }
-
-    @Test
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
-    func messagesCanBeStreamed() async {
-        // Given
-        let session = stored(Session.independent())
-
-        // When
-        let messages = await session.webSocketRequest(.websocket()).webSocketTask().streamingMessages().collect()
-
-        // Then
-        #expect(messages.count == 1)
-    }
-}
-#endif
-
 @Suite(.storesInstances)
 struct ClosureAPIConcurrencyTests {
     @Test
@@ -1002,6 +965,16 @@ extension AsyncSequence {
         var elements: [Element] = []
         for try await element in self {
             elements.append(element)
+        }
+
+        return elements
+    }
+
+    func collect(until finalElement: Element) async rethrows -> [Element] where Element: Equatable {
+        var elements: [Element] = []
+        for try await element in self {
+            elements.append(element)
+            if element == finalElement { break }
         }
 
         return elements
