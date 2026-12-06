@@ -24,7 +24,7 @@
 
 import Foundation
 #if canImport(Security)
-@preconcurrency import Security
+import Security
 #endif
 
 /// Responsible for managing the mapping of `ServerTrustEvaluating` values to given hosts.
@@ -312,7 +312,8 @@ extension ServerTrustEvaluating where Self == PinnedCertificatesTrustEvaluator {
 /// Applications are encouraged to always validate the host and require a valid certificate chain in production
 /// environments.
 public final class PublicKeysTrustEvaluator: ServerTrustEvaluating {
-    private let keys: [SecKey]
+    // `SecKey` values are immutable, but Security doesn't mark them `Sendable`.
+    private nonisolated(unsafe) let keys: [SecKey]
     private let performDefaultValidation: Bool
     private let validateHost: Bool
 
@@ -578,7 +579,7 @@ extension AlamofireExtension where ExtendedType == SecTrust {
 extension SecPolicy: AlamofireExtended {}
 extension AlamofireExtension where ExtendedType == SecPolicy {
     /// Creates a `SecPolicy` instance which will validate server certificates but not require a host name match.
-    public static let `default` = SecPolicyCreateSSL(true, nil)
+    public static var `default`: SecPolicy { SecPolicyCreateSSL(true, nil) }
 
     /// Creates a `SecPolicy` instance which will validate server certificates and much match the provided hostname.
     ///

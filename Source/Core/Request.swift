@@ -858,7 +858,6 @@ public class Request: @unchecked Sendable {
     ///   - closure: The closure to be executed periodically as data is read from the server.
     ///
     /// - Returns:   The instance.
-    @preconcurrency
     @discardableResult
     public func downloadProgress(queue: DispatchQueue = .main, closure: @escaping ProgressHandler) -> Self {
         downloadProgressHandler = (handler: closure, queue: queue)
@@ -879,7 +878,6 @@ public class Request: @unchecked Sendable {
     ///   - closure: The closure to be executed periodically as data is sent to the server.
     ///
     /// - Returns:   The instance.
-    @preconcurrency
     @discardableResult
     public func uploadProgress(queue: DispatchQueue = .main, closure: @escaping ProgressHandler) -> Self {
         uploadProgressHandler = (handler: closure, queue: queue)
@@ -896,7 +894,6 @@ public class Request: @unchecked Sendable {
     /// - Parameter handler: The `RedirectHandler`.
     ///
     /// - Returns:           The instance.
-    @preconcurrency
     @discardableResult
     public func redirect(using handler: any RedirectHandler) -> Self {
         mutableState.write { mutableState in
@@ -916,7 +913,6 @@ public class Request: @unchecked Sendable {
     /// - Parameter handler: The `CachedResponseHandler`.
     ///
     /// - Returns:           The instance.
-    @preconcurrency
     @discardableResult
     public func cacheResponse(using handler: any CachedResponseHandler) -> Self {
         mutableState.write { mutableState in
@@ -938,7 +934,6 @@ public class Request: @unchecked Sendable {
     ///   - handler: Closure to be called when the cURL description is available.
     ///
     /// - Returns:   The instance.
-    @preconcurrency
     @discardableResult
     public func cURLDescription(on queue: DispatchQueue, calling handler: @escaping @Sendable (String) -> Void) -> Self {
         mutableState.write { mutableState in
@@ -960,7 +955,6 @@ public class Request: @unchecked Sendable {
     ///                      `underlyingQueue` by default.
     ///
     /// - Returns:           The instance.
-    @preconcurrency
     @discardableResult
     public func cURLDescription(calling handler: @escaping @Sendable (String) -> Void) -> Self {
         cURLDescription(on: underlyingQueue, calling: handler)
@@ -977,7 +971,6 @@ public class Request: @unchecked Sendable {
     ///   - handler: Closure to be called when a `URLRequest` is available.
     ///
     /// - Returns:   The instance.
-    @preconcurrency
     @discardableResult
     public func onURLRequestCreation(on queue: DispatchQueue = .main, perform handler: @escaping @Sendable (URLRequest) -> Void) -> Self {
         mutableState.write { state in
@@ -1002,7 +995,6 @@ public class Request: @unchecked Sendable {
     ///   - handler: Closure to be called when the `URLSessionTask` is available.
     ///
     /// - Returns:   The instance.
-    @preconcurrency
     @discardableResult
     public func onURLSessionTaskCreation(on queue: DispatchQueue = .main, perform handler: @escaping @Sendable (URLSessionTask) -> Void) -> Self {
         mutableState.write { state in
@@ -1022,7 +1014,6 @@ public class Request: @unchecked Sendable {
     ///
     /// - Returns:               The instance.
     ///
-    @preconcurrency
     @discardableResult
     public func interceptor(_ interceptor: any RequestInterceptor) -> Self {
         mutableState.write { mutableState in
@@ -1050,7 +1041,6 @@ public class Request: @unchecked Sendable {
     ///
     /// - Returns:           The instance.
     ///
-    @preconcurrency
     @discardableResult
     public func adapt(using adapter: any RequestAdapter) -> Self {
         mutableState.write { mutableState in
@@ -1077,7 +1067,6 @@ public class Request: @unchecked Sendable {
     ///
     /// - Returns:           The instance.
     ///
-    @preconcurrency
     @discardableResult
     public func retry(using retrier: any RequestRetrier) -> Self {
         mutableState.write { mutableState in
@@ -1106,7 +1095,6 @@ public class Request: @unchecked Sendable {
     ///
     /// - Returns:                The instance.
     ///
-    @preconcurrency
     @discardableResult
     public func eventMonitor(_ eventMonitor: any EventMonitor) -> Self {
         mutableState.write { mutableState in

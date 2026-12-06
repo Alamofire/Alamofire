@@ -25,7 +25,7 @@
 import Foundation
 
 #if canImport(Security)
-@preconcurrency import Security
+import Security
 #endif
 
 /// `AFError` is the error type returned by Alamofire. It encompasses a few different types of errors, each with
@@ -134,14 +134,16 @@ public enum AFError: Error, Sendable {
     }
 
     #if canImport(Security)
+    // Security doesn't mark `SecTrust`, `SecPolicy`, or `SecKey` as `Sendable`. These values are only carried for
+    // inspection after evaluation has finished.
     /// Underlying reason a server trust evaluation error occurred.
-    public enum ServerTrustFailureReason: Sendable {
+    public enum ServerTrustFailureReason: @unchecked Sendable {
         /// The output of a server trust evaluation.
         public struct Output: Sendable {
             /// The host for which the evaluation was performed.
             public let host: String
             /// The `SecTrust` value which was evaluated.
-            public let trust: SecTrust
+            public nonisolated(unsafe) let trust: SecTrust
             /// The `OSStatus` of evaluation operation.
             public let status: OSStatus
             /// The result of the evaluation operation.

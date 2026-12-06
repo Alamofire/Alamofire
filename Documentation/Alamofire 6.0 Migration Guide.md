@@ -219,5 +219,6 @@ try trust.af.evaluate(afterApplying: policy)
 ```
 
 ### `Sendable` Changes
+- `@preconcurrency` has been removed from all of Alamofire's APIs, so their `@Sendable` closure parameters, such as the handlers passed to `response`, `validate`, `downloadProgress`, and `Adapter`, are now checked strictly. Code compiled in the Swift 6 language mode that passes a closure capturing non-`Sendable` state now gets an error rather than a warning. Capture `Sendable` values instead, or isolate the work to an actor.
 - `OfflineRetrier`'s initializers and `offlineRetrier(monitor:maximumWait:isOfflineError:)` now take a `@Sendable` `monitor` autoclosure, since it's called each time a request needs to wait for connectivity.
 - `Request.State` and `AuthenticationInterceptor.RefreshWindow` are now `Sendable`.

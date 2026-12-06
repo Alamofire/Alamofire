@@ -26,7 +26,7 @@
 
 import Alamofire
 import Foundation
-@preconcurrency import Security
+import Security
 import Testing
 
 private enum TestCertificates {

@@ -263,7 +263,6 @@ public final class DownloadRequest: Request, @unchecked Sendable {
     ///                                want use an appropriate queue to perform your work.
     ///
     /// - Returns:                     The instance.
-    @preconcurrency
     @discardableResult
     public func cancel(byProducingResumeData completionHandler: @escaping @Sendable (_ data: Data?) -> Void) -> Self {
         cancel(optionallyProducingResumeData: completionHandler)
@@ -353,7 +352,6 @@ public final class DownloadRequest: Request, @unchecked Sendable {
     ///   - completionHandler: The code to be executed once the request has finished.
     ///
     /// - Returns:             The request.
-    @preconcurrency
     @discardableResult
     public func response(queue: DispatchQueue = .main,
                          completionHandler: @escaping @Sendable (AFDownloadResponse<URL?>) -> Void)
@@ -496,7 +494,6 @@ public final class DownloadRequest: Request, @unchecked Sendable {
     ///   - completionHandler: A closure to be executed once the request has finished.
     ///
     /// - Returns:             The request.
-    @preconcurrency
     @discardableResult
     public func responseURL(queue: DispatchQueue = .main,
                             completionHandler: @escaping @Sendable (AFDownloadResponse<URL>) -> Void) -> Self {
@@ -516,7 +513,6 @@ public final class DownloadRequest: Request, @unchecked Sendable {
     ///   - completionHandler:   A closure to be executed once the request has finished.
     ///
     /// - Returns:               The request.
-    @preconcurrency
     @discardableResult
     public func responseData(queue: DispatchQueue = .main,
                              dataPreprocessor: any DataPreprocessor = DataResponseSerializer.defaultDataPreprocessor,
@@ -545,7 +541,6 @@ public final class DownloadRequest: Request, @unchecked Sendable {
     ///   - completionHandler:   A closure to be executed once the request has finished.
     ///
     /// - Returns:               The request.
-    @preconcurrency
     @discardableResult
     public func responseString(queue: DispatchQueue = .main,
                                dataPreprocessor: any DataPreprocessor = StringResponseSerializer.defaultDataPreprocessor,
@@ -576,7 +571,6 @@ public final class DownloadRequest: Request, @unchecked Sendable {
     ///   - completionHandler:   A closure to be executed once the request has finished.
     ///
     /// - Returns:               The request.
-    @preconcurrency
     @discardableResult
     public func responseDecodable<T: Decodable>(of type: T.Type = T.self,
                                                 queue: DispatchQueue = .main,
