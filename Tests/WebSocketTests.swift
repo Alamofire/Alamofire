@@ -1923,12 +1923,12 @@ struct WebSocketTests {
     }
 
     @Test
-    func pingTimeoutsArePausedWhileAMessageIsParked() async throws {
+    func pingTimeoutsArePausedWhileAMessageIsParked() async {
         // Given
         let session = stored(Session.independent())
         // Everything is sent once the delayed connection opens, so the ping's timeout starts before the first echo is
         // parked. More messages are echoed behind it than URLSession reads ahead, or the socket buffers hold, so the pong
-        // isn't read until they're received.
+        // isn't read until they're received. The timeout is long enough not to elapse before parking, even under load.
         let request = session.webSocketRequest(.websocketEcho(openDelay: 50))
         request.resume()
         request.send("first", queue: .global()) { _ in }
@@ -1937,16 +1937,15 @@ struct WebSocketTests {
         }
 
         // When
-        async let pingResult = request.sendPing(timeout: .milliseconds(100))
+        async let pingResult = request.sendPing(timeout: .seconds(10))
         let didPark = await request.waitForReceivingToPause()
-        try await Task.sleep(for: .milliseconds(300))
-        let isPingPending = request.socketMutableState.read { !$0.pings.isEmpty }
+        let isTimeoutPaused = await request.waitForPingTimeoutToPause()
         await request.cancelAndWaitForFinish()
-        _ = await pingResult
+        let result = await pingResult
 
         // Then
         #expect(didPark)
-        #expect(isPingPending)
+        #expect(isTimeoutPaused, "Ping completed with \(result).")
     }
 
     @Test
@@ -2281,16 +2280,18 @@ struct WebSocketTests {
             request.send(message, queue: .global()) { _ in }
         }
         let didPause = await request.waitForReceivingToPause()
-        async let pingResult = request.sendPing(timeout: .milliseconds(100))
-        try await Task.sleep(for: .milliseconds(300))
+        async let pingResult = request.sendPing(timeout: .seconds(10))
+        let isTimeoutPaused = await request.waitForPingTimeoutToPause()
         handlerQueue.resume()
-        let isPong = if case .pong = await pingResult { true } else { false }
+        let result = await pingResult
         await request.cancelAndWaitForFinish()
 
         // Then
         #expect(isConnected)
         #expect(didPause)
-        #expect(isPong)
+        #expect(isTimeoutPaused)
+        let isPong = if case .pong = result { true } else { false }
+        #expect(isPong, "Ping completed with \(result).")
     }
 }
 
@@ -2876,6 +2877,19 @@ extension WebSocketRequest {
     func waitForReceivingToPause() async -> Bool {
         for _ in 0..<2000 {
             if socketMutableState.read({ $0.pausedReceiveSocket != nil }) { return true }
+            try? await Task.sleep(for: .milliseconds(1))
+        }
+
+        return false
+    }
+
+    /// Returns whether a pending ping's timeout was paused within 2 seconds.
+    func waitForPingTimeoutToPause() async -> Bool {
+        for _ in 0..<2000 {
+            let isPaused = socketMutableState.read { state in
+                state.pings.values.contains { if case .paused = $0.timer { true } else { false } }
+            }
+            if isPaused { return true }
             try? await Task.sleep(for: .milliseconds(1))
         }
 
