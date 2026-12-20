@@ -352,7 +352,8 @@ struct RetryPolicyTestCase {
         let errors: [any Error] = [resourceUnavailable,
                                    unknown,
                                    resourceUnavailableError,
-                                   unknownError]
+                                   unknownError,
+                                   AFError.responseSerializationFailed(reason: .inputDataNilOrZeroLength)]
 
         let results = Capture<[RetryResult]>([])
 
