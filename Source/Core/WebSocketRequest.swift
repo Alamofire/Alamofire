@@ -283,7 +283,7 @@ import Foundation
         }
 
         let start = Date()
-        let startTimestamp = ProcessInfo.processInfo.systemUptime
+        let startInstant = Instant()
         socket?.sendPing { error in
             // Calls back on delegate queue / rootQueue / underlyingQueue
             if let error {
@@ -293,8 +293,8 @@ import Foundation
                 // TODO: What to do with failed ping? Configure for failure, auto retry, or stop pinging?
             } else {
                 let end = Date()
-                let endTimestamp = ProcessInfo.processInfo.systemUptime
-                let pong = PingResponse.Pong(start: start, end: end, latency: endTimestamp - startTimestamp)
+                let endInstant = Instant()
+                let pong = PingResponse.Pong(start: start, end: end, latency: endInstant - startInstant)
 
                 queue.async {
                     onResponse(.pong(pong))
