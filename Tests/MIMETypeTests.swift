@@ -84,6 +84,15 @@ struct MIMETypeMatchingTests {
         #expect(acceptable.matches(response))
     }
 
+    @Test("Media types match regardless of case", arguments: [("Application/JSON", "application/json"),
+                                                              ("text/*", "TEXT/plain"),
+                                                              ("*/JSON", "application/json")])
+    func caseInsensitiveMatch(accept: String, contentType: String) throws {
+        let acceptable = try #require(Request.MIMEType(accept))
+        let response = try #require(Request.MIMEType(contentType))
+        #expect(acceptable.matches(response))
+    }
+
     @Test("Wildcard subtype matches any subtype of the same type")
     func wildcardSubtypeMatchesAnySametype() throws {
         let textWildcard = try #require(Request.MIMEType("text/*"))
