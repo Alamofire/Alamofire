@@ -47,8 +47,8 @@ extension Request {
             }()
 
             if components.count == 2, let type = components.first, let subtype = components.last {
-                self.type = type
-                self.subtype = subtype
+                self.type = type.lowercased()
+                self.subtype = subtype.lowercased()
             } else {
                 return nil
             }
